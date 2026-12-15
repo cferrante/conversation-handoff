@@ -54,7 +54,7 @@ done, and numbers never change.
 | 001.5 | Webhook signature check | A missing or wrong signature gets `401` and leaves no rows | Criterion 1 passes; 001.6 repeats it against the database, with no rows saved | ✅ |
 | 001.6 | Webhook save first: message and job in one transaction, `200` after commit, duplicates dropped; malformed messages `400`, an unknown brand number `422`; a test helper for a migrated database | A failed commit answers `5xx` with no rows; a repeated or concurrent duplicate leaves one message and one job | Criteria 2 (storage part) and 3 pass | ✅ |
 | 001.7 | Queue interface, Postgres version and contract tests | A claimed job is invisible to others; an expired lease frees it; a conversation's later job can't be claimed before its earlier one finishes | The contract suite passes against the Postgres version | ✅ |
-| 001.8 | Worker with the per-conversation advisory lock | Two workers on one conversation process its messages out of order or at the same time | Criterion 4 passes, and its test fails when the lock is removed | Not started |
+| 001.8 | Worker with the per-conversation advisory lock | Two workers on one conversation process its messages out of order or at the same time | Criterion 4 passes, and its test fails when the lock is removed | ✅ |
 | 001.9 | Intent rules and the stub AI behind its interface | Opt-out and handoff cases from the spec, including the per-brand words and `Cancel my order` | Criteria 5 (recording) and 6 (state change) pass | Not started |
 | 001.10 | Sender with the opt-out and state re-check, keyed by the inbound id; the fake provider | A reply is sent to an opted-out number, after a handoff, or twice on redelivery | Criteria 2 (one reply), 5 and 6 pass, including replies in flight | Not started |
 | 001.11 | End-to-end test: the fake provider posts a duplicate, a question, then `agent` | Exactly one AI reply and nothing after `agent` | It passes, and fails when the sender's state re-check is removed | Not started |
@@ -104,6 +104,10 @@ problem was found goes in the commit body, not here.
 | 001.7 | Break: leases ignored | Ordering, other-keys and concurrency cases fail ("4 distinct jobs claimed; want 24") |
 | 001.7 | Break: no stale-claim check | "Done with the stale claim: got <nil>, want ErrLeaseLost" |
 | 001.7 | Break: no row locking (`SKIP LOCKED` removed), 20 runs | "job … claimed 3 times; want once" |
+| 001.8 | Failed first | Against a stub worker with no lock: "two handlers ran for one conversation at the same time" when a handler outran its 50 ms lease. The order test passed against the stub, as expected: the queue alone keeps a conversation's jobs in order, so the lease case is the lock's test |
+| 001.8 | Passes | The three worker tests, five runs with `go test -race` |
+| 001.8 | Break: lock and unlock removed, 3 runs | "two handlers ran for one conversation at the same time", 3 of 3 |
+| 001.8 | Break: unlock removed | "the conversation is still locked after its handler failed", checked from a separate connection |
 
 ## Deviations
 
