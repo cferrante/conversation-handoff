@@ -56,7 +56,7 @@ done, and numbers never change.
 | 001.7 | Queue interface, Postgres version and contract tests | A claimed job is invisible to others; an expired lease frees it; a conversation's later job can't be claimed before its earlier one finishes | The contract suite passes against the Postgres version | ✅ |
 | 001.8 | Worker with the per-conversation advisory lock | Two workers on one conversation process its messages out of order or at the same time | Criterion 4 passes, and its test fails when the lock is removed | ✅ |
 | 001.9 | Intent rules and the stub AI behind its interface; the handler that records an opt-out, hands off, or asks the AI; the number each message was sent to saved (migration 0002), so a reply goes out from it | Opt-out and handoff cases from the spec, including the per-brand words and `Cancel my order` | Criteria 5 (recording) and 6 (state change) pass | ✅ |
-| 001.10 | Sender with the opt-out and state re-check, keyed by the inbound id; the fake provider | A reply is sent to an opted-out number, after a handoff, or twice on redelivery | Criteria 2 (one reply), 5 and 6 pass, including replies in flight | Not started |
+| 001.10 | Sender with the opt-out and state re-check, keyed by the inbound id; the provider's confirmation recorded (migration 0003), so a confirmed send isn't repeated; the provider client and the fake provider | A reply is sent to an opted-out number, after a handoff, or twice on redelivery | Criteria 2 (one reply), 5 and 6 pass, including replies in flight | ✅ |
 | 001.11 | End-to-end test: the fake provider posts a duplicate, a question, then `agent` | Exactly one AI reply and nothing after `agent` | It passes, and fails when the sender's state re-check is removed | Not started |
 | 001.12 | `make run` and the README's "try it yourself" section | Run with Postgres stopped or Go missing: it must exit non-zero and name the fix | Criterion 8 passes from a fresh clone; the README's sample output is copied from that run | Not started |
 | 001.13 | Close the step: review, findings recorded, README status and roadmap updated | None: documents only | Every finding has an outcome; `make verify` passes | Not started |
@@ -117,6 +117,15 @@ problem was found goes in the commit body, not here.
 | 001.9 | Break: a handoff doesn't raise the version | "state \"waiting\" version 1 after a handoff word; want waiting, 2" |
 | 001.9 | Break: the reply sent from the wrong number | "reply = {… From:+15550100 …}, want {… From:+15550198 …}" |
 | 001.9 | Break: the AI asked for an opted-out customer | "an opted-out customer got AI calls 1, replies 1; want 0" |
+| 001.10 | Failed first | Against a stub provider client, fake provider and sender: "sent = []; want k1 then k2", "a send with no idempotency key was accepted", "provider got 0 messages; want 1", "provider called 2 times; want 1". The opt-out and handoff cases passed against the stub, which sent nothing; the breaks below prove them |
+| 001.10 | Passes | `go test -race` on every package |
+| 001.10 | Break: opt-out check removed | the opted-out customer's replies sent |
+| 001.10 | Break: state and version check removed | replies sent after the handoff and at a stale version |
+| 001.10 | Break: version check removed | the reply at a stale version sent |
+| 001.10 | Break: state check removed | Not caught at first: every state change also raises the version. A test now covers a state change made without a version change, and catches it |
+| 001.10 | Break: no conflict handling on the reply key | "Send 2: … duplicate key value violates unique constraint" |
+| 001.10 | Break: provider called after a confirmed send | "provider called 2 times; want 1" |
+| 001.10 | Break: fake provider keeps a repeated key | "sent = [{Key:k1 …} {Key:k1 …} …]" |
 
 ## Deviations
 
