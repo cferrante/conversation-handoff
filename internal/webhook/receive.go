@@ -1,0 +1,90 @@
+package webhook
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net/http"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+// Inbound is the message the provider posts.
+type Inbound struct {
+	ProviderMessageID string `json:"provider_message_id"`
+	From              string `json:"from"`
+	To                string `json:"to"`
+	Body              string `json:"body"`
+}
+
+// Receiver saves each inbound message and its job in one transaction, and answers 200 only
+// after that transaction commits: save first, answer second, so a message the provider was
+// told is received can't be lost. A message whose provider id is already stored is answered
+// 200 and saved nothing, so a retried webhook is harmless.
+type Receiver struct {
+	DB *pgxpool.Pool
+}
+
+var errUnknownNumber = errors.New("no brand sends from this number")
+
+func (rc *Receiver) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	var in Inbound
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+		http.Error(w, "body is not a JSON message", http.StatusBadRequest)
+		return
+	}
+	if in.ProviderMessageID == "" || in.From == "" || in.To == "" {
+		http.Error(w, "provider_message_id, from and to are required", http.StatusBadRequest)
+		return
+	}
+
+	err := pgx.BeginFunc(r.Context(), rc.DB, func(tx pgx.Tx) error { return save(r.Context(), tx, in) })
+	switch {
+	case errors.Is(err, errUnknownNumber):
+		http.Error(w, err.Error(), http.StatusUnprocessableEntity)
+	case err != nil:
+		// The provider retries on 5xx, so nothing is lost: it will post this message again.
+		slog.Error("webhook: save failed", "provider_message_id", in.ProviderMessageID, "err", err)
+		http.Error(w, "message not saved; retry", http.StatusServiceUnavailable)
+	default:
+		w.WriteHeader(http.StatusOK)
+	}
+}
+
+func save(ctx context.Context, tx pgx.Tx, in Inbound) error {
+	var tenant, brand uuid.UUID
+	err := tx.QueryRow(ctx, "select tenant_id, brand_id from brand_numbers where number = $1", in.To).Scan(&tenant, &brand)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return errUnknownNumber
+	}
+	if err != nil {
+		return err
+	}
+
+	// One conversation per brand and customer: made on the first message, found after.
+	if _, err := tx.Exec(ctx, `insert into conversations (id, tenant_id, brand_id, customer_number)
+		values ($1, $2, $3, $4) on conflict (brand_id, customer_number) do nothing`,
+		uuid.Must(uuid.NewV7()), tenant, brand, in.From); err != nil {
+		return err
+	}
+	var conv uuid.UUID
+	if err := tx.QueryRow(ctx, "select id from conversations where brand_id = $1 and customer_number = $2",
+		brand, in.From).Scan(&conv); err != nil {
+		return err
+	}
+
+	// A repeated provider id inserts nothing, and then no job is added either.
+	msg := uuid.Must(uuid.NewV7())
+	tag, err := tx.Exec(ctx, `insert into messages (id, tenant_id, brand_id, conversation_id, provider_message_id, body)
+		values ($1, $2, $3, $4, $5, $6) on conflict (provider_message_id) do nothing`,
+		msg, tenant, brand, conv, in.ProviderMessageID, in.Body)
+	if err != nil || tag.RowsAffected() == 0 {
+		return err
+	}
+	_, err = tx.Exec(ctx, `insert into jobs (id, tenant_id, brand_id, conversation_id, message_id)
+		values ($1, $2, $3, $4, $5)`, uuid.Must(uuid.NewV7()), tenant, brand, conv, msg)
+	return err
+}

@@ -14,6 +14,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/cferrante/conversation-handoff/internal/schema"
 )
 
 // Admin returns a pool on the server's admin database, closed when the test ends.
@@ -66,4 +68,14 @@ func New(t testing.TB) *pgxpool.Pool {
 	}
 	t.Cleanup(pool.Close)
 	return pool
+}
+
+// Migrated returns a pool on a fresh database with the schema applied.
+func Migrated(t testing.TB) *pgxpool.Pool {
+	t.Helper()
+	db := New(t)
+	if err := schema.Migrate(context.Background(), db); err != nil {
+		t.Fatalf("testdb: apply the schema: %v", err)
+	}
+	return db
 }

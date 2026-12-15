@@ -1,0 +1,171 @@
+package webhook_test
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"sync"
+	"testing"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/cferrante/conversation-handoff/internal/testdb"
+	"github.com/cferrante/conversation-handoff/internal/webhook"
+)
+
+const brandNumber = "+15550199"
+
+var secret = []byte("the-secret")
+
+// setup returns a migrated database holding one tenant and one brand that sends from
+// brandNumber, and the webhook as the API serves it: signature check, then save.
+func setup(t *testing.T) (*pgxpool.Pool, http.Handler) {
+	t.Helper()
+	ctx := context.Background()
+	db := testdb.Migrated(t)
+	tenant, brand := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
+	for _, q := range []struct {
+		sql  string
+		args []any
+	}{
+		{"insert into tenants (id, name) values ($1, 'a tenant')", []any{tenant}},
+		{"insert into brands (id, tenant_id, name) values ($1, $2, 'a brand')", []any{brand, tenant}},
+		{"insert into brand_numbers (number, tenant_id, brand_id) values ($1, $2, $3)", []any{brandNumber, tenant, brand}},
+	} {
+		if _, err := db.Exec(ctx, q.sql, q.args...); err != nil {
+			t.Fatalf("%s: %v", q.sql, err)
+		}
+	}
+	return db, webhook.RequireSignature(secret, &webhook.Receiver{DB: db})
+}
+
+func inbound(id, text string) string {
+	return fmt.Sprintf(`{"provider_message_id":%q,"from":"+15550100","to":%q,"body":%q}`, id, brandNumber, text)
+}
+
+func count(t *testing.T, db *pgxpool.Pool, table string) int {
+	t.Helper()
+	var n int
+	if err := db.QueryRow(context.Background(), "select count(*) from "+table).Scan(&n); err != nil {
+		t.Fatalf("count %s: %v", table, err)
+	}
+	return n
+}
+
+func signedPost(t *testing.T, h http.Handler, body string) int {
+	t.Helper()
+	return post(t, h, body, webhook.Sign(secret, []byte(body))).Code
+}
+
+func TestASignedMessageIsSavedWithItsJob(t *testing.T) {
+	db, h := setup(t)
+	if code := signedPost(t, h, inbound("SM-1", "hello")); code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", code)
+	}
+	if m, j, c := count(t, db, "messages"), count(t, db, "jobs"), count(t, db, "conversations"); m != 1 || j != 1 || c != 1 {
+		t.Fatalf("messages %d, jobs %d, conversations %d; want 1 each", m, j, c)
+	}
+	var sameMessage bool
+	if err := db.QueryRow(context.Background(),
+		`select j.message_id = m.id and j.conversation_id = m.conversation_id from jobs j, messages m`).Scan(&sameMessage); err != nil {
+		t.Fatal(err)
+	}
+	if !sameMessage {
+		t.Error("the job doesn't point at the saved message and its conversation")
+	}
+}
+
+// Criterion 1, against the database: a refused request leaves no rows.
+func TestABadSignatureSavesNothing(t *testing.T) {
+	db, h := setup(t)
+	if code := post(t, h, inbound("SM-1", "hello"), "sha256=abcd").Code; code != http.StatusUnauthorized {
+		t.Fatalf("status = %d, want 401", code)
+	}
+	if m, j := count(t, db, "messages"), count(t, db, "jobs"); m != 0 || j != 0 {
+		t.Fatalf("messages %d, jobs %d after a refused request; want 0", m, j)
+	}
+}
+
+// Criterion 2, storage part: a retried webhook is answered 200 and stored once.
+func TestARepeatedMessageIsStoredOnce(t *testing.T) {
+	db, h := setup(t)
+	for i := 0; i < 2; i++ {
+		if code := signedPost(t, h, inbound("SM-1", "hello")); code != http.StatusOK {
+			t.Fatalf("post %d: status = %d, want 200", i+1, code)
+		}
+	}
+	if m, j := count(t, db, "messages"), count(t, db, "jobs"); m != 1 || j != 1 {
+		t.Fatalf("messages %d, jobs %d; want 1 each", m, j)
+	}
+}
+
+func TestCopiesArrivingAtOnceAreStoredOnce(t *testing.T) {
+	db, h := setup(t)
+	const copies = 8
+	codes := make(chan int, copies)
+	var wg sync.WaitGroup
+	for i := 0; i < copies; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			codes <- signedPost(t, h, inbound("SM-1", "hello"))
+		}()
+	}
+	wg.Wait()
+	close(codes)
+	for code := range codes {
+		if code != http.StatusOK {
+			t.Errorf("a copy got status %d, want 200", code)
+		}
+	}
+	if m, j := count(t, db, "messages"), count(t, db, "jobs"); m != 1 || j != 1 {
+		t.Fatalf("messages %d, jobs %d; want 1 each", m, j)
+	}
+}
+
+// Criterion 3: "OK" only after the commit. A deferred trigger makes the commit itself fail;
+// the webhook must answer 5xx and leave neither the message nor its job.
+func TestAFailedCommitAnswers5xxAndSavesNothing(t *testing.T) {
+	db, h := setup(t)
+	ctx := context.Background()
+	for _, sql := range []string{
+		`create function fail_at_commit() returns trigger language plpgsql as
+		 $$ begin raise exception 'commit refused by the test'; end $$`,
+		`create constraint trigger fail_at_commit after insert on jobs
+		 deferrable initially deferred for each row execute function fail_at_commit()`,
+	} {
+		if _, err := db.Exec(ctx, sql); err != nil {
+			t.Fatalf("set up the failing commit: %v", err)
+		}
+	}
+	code := signedPost(t, h, inbound("SM-1", "hello"))
+	if code < 500 {
+		t.Errorf("status = %d after a failed commit, want 5xx", code)
+	}
+	if m, j := count(t, db, "messages"), count(t, db, "jobs"); m != 0 || j != 0 {
+		t.Fatalf("messages %d, jobs %d after a failed commit; want 0", m, j)
+	}
+}
+
+func TestMalformedOrUnroutableMessagesAreRefused(t *testing.T) {
+	db, h := setup(t)
+	for name, tc := range map[string]struct {
+		body string
+		want int
+	}{
+		"not JSON":             {`hello`, http.StatusBadRequest},
+		"no provider id":       {`{"from":"+15550100","to":"+15550199","body":"hi"}`, http.StatusBadRequest},
+		"no sender":            {`{"provider_message_id":"SM-2","to":"+15550199","body":"hi"}`, http.StatusBadRequest},
+		"to an unknown number": {`{"provider_message_id":"SM-3","from":"+15550100","to":"+15550000","body":"hi"}`, http.StatusUnprocessableEntity},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if code := signedPost(t, h, tc.body); code != tc.want {
+				t.Errorf("status = %d, want %d", code, tc.want)
+			}
+		})
+	}
+	if m := count(t, db, "messages"); m != 0 {
+		t.Fatalf("messages %d after refused requests; want 0", m)
+	}
+}
