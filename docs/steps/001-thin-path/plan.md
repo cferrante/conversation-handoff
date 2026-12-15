@@ -57,7 +57,7 @@ done, and numbers never change.
 | 001.8 | Worker with the per-conversation advisory lock | Two workers on one conversation process its messages out of order or at the same time | Criterion 4 passes, and its test fails when the lock is removed | ✅ |
 | 001.9 | Intent rules and the stub AI behind its interface; the handler that records an opt-out, hands off, or asks the AI; the number each message was sent to saved (migration 0002), so a reply goes out from it | Opt-out and handoff cases from the spec, including the per-brand words and `Cancel my order` | Criteria 5 (recording) and 6 (state change) pass | ✅ |
 | 001.10 | Sender with the opt-out and state re-check, keyed by the inbound id; the provider's confirmation recorded (migration 0003), so a confirmed send isn't repeated; the provider client and the fake provider | A reply is sent to an opted-out number, after a handoff, or twice on redelivery | Criteria 2 (one reply), 5 and 6 pass, including replies in flight | ✅ |
-| 001.11 | End-to-end test: the fake provider posts a duplicate, a question, then `agent` | Exactly one AI reply and nothing after `agent` | It passes, and fails when the sender's state re-check is removed | Not started |
+| 001.11 | End-to-end test: the fake provider posts a duplicate, a question, then `agent`; the parts wired as the programs will run them | Exactly one AI reply and nothing after `agent` | It passes, and fails when the guards against an AI reply after a handoff are removed; each guard alone is caught by its own row's tests (001.9, 001.10) | ✅ |
 | 001.12 | `make run` and the README's "try it yourself" section | Run with Postgres stopped or Go missing: it must exit non-zero and name the fix | Criterion 8 passes from a fresh clone; the README's sample output is copied from that run | Not started |
 | 001.13 | Close the step: review, findings recorded, README status and roadmap updated | None: documents only | Every finding has an outcome; `make verify` passes | Not started |
 
@@ -126,6 +126,13 @@ problem was found goes in the commit body, not here.
 | 001.10 | Break: no conflict handling on the reply key | "Send 2: … duplicate key value violates unique constraint" |
 | 001.10 | Break: provider called after a confirmed send | "provider called 2 times; want 1" |
 | 001.10 | Break: fake provider keeps a repeated key | "sent = [{Key:k1 …} {Key:k1 …} …]" |
+| 001.11 | Failed first | Against stub wiring that finished every job without handling it: "the provider sent 0 messages: []; want exactly one AI reply" |
+| 001.11 | Passes | Five runs with `go test -race` |
+| 001.11 | Break: handoff word ignored | "the provider sent 3 messages" |
+| 001.11 | Break: duplicate saved twice | "deliver SM-1: webhook answered 503 Service Unavailable" |
+| 001.11 | Break: the handler asks the AI after a handoff | Not caught here: the sender drops the reply in state `waiting`. Caught by 001.9's handler test |
+| 001.11 | Break: the sender's state and version re-check removed | Not caught here: within one conversation the handler never asks the AI after a handoff. Caught by 001.10's sender tests |
+| 001.11 | Break: both of those removed together | "the provider sent 2 messages" |
 
 ## Deviations
 

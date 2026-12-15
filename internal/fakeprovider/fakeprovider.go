@@ -4,11 +4,16 @@
 package fakeprovider
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"sync"
+	"time"
 
 	"github.com/cferrante/conversation-handoff/internal/provider"
+	"github.com/cferrante/conversation-handoff/internal/webhook"
 )
 
 // Server is the fake provider's HTTP API: POST /messages sends, GET /messages lists.
@@ -62,4 +67,28 @@ func (s *Server) Sent() []provider.Message {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return append([]provider.Message(nil), s.sent...)
+}
+
+// Deliver posts an inbound message to the webhook at url, signed with secret, as the
+// provider does when a customer texts a brand. Any answer but 200 is an error.
+func (s *Server) Deliver(ctx context.Context, url string, secret []byte, m webhook.Inbound) error {
+	body, err := json.Marshal(m)
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set(webhook.SignatureHeader, webhook.Sign(secret, body))
+	resp, err := (&http.Client{Timeout: 10 * time.Second}).Do(req)
+	if err != nil {
+		return fmt.Errorf("fakeprovider: deliver: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("fakeprovider: deliver %s: webhook answered %s", m.ProviderMessageID, resp.Status)
+	}
+	return nil
 }
