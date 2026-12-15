@@ -53,7 +53,7 @@ done, and numbers never change.
 | 001.4 | Schema: tenants, brands with handoff words, the numbers each brand sends from, conversations with state and version, messages, jobs, opt-outs, outbound messages; the migration runner | Inserting a second message with the same provider id fails; a new brand has the default handoff words | Both tests pass; migrations apply twice with no error | ✅ |
 | 001.5 | Webhook signature check | A missing or wrong signature gets `401` and leaves no rows | Criterion 1 passes; 001.6 repeats it against the database, with no rows saved | ✅ |
 | 001.6 | Webhook save first: message and job in one transaction, `200` after commit, duplicates dropped; malformed messages `400`, an unknown brand number `422`; a test helper for a migrated database | A failed commit answers `5xx` with no rows; a repeated or concurrent duplicate leaves one message and one job | Criteria 2 (storage part) and 3 pass | ✅ |
-| 001.7 | Queue interface, Postgres version and contract tests | A claimed job is invisible to others; an expired lease frees it; a conversation's later job can't be claimed before its earlier one finishes | The contract suite passes against the Postgres version | Not started |
+| 001.7 | Queue interface, Postgres version and contract tests | A claimed job is invisible to others; an expired lease frees it; a conversation's later job can't be claimed before its earlier one finishes | The contract suite passes against the Postgres version | ✅ |
 | 001.8 | Worker with the per-conversation advisory lock | Two workers on one conversation process its messages out of order or at the same time | Criterion 4 passes, and its test fails when the lock is removed | Not started |
 | 001.9 | Intent rules and the stub AI behind its interface | Opt-out and handoff cases from the spec, including the per-brand words and `Cancel my order` | Criteria 5 (recording) and 6 (state change) pass | Not started |
 | 001.10 | Sender with the opt-out and state re-check, keyed by the inbound id; the fake provider | A reply is sent to an opted-out number, after a handoff, or twice on redelivery | Criteria 2 (one reply), 5 and 6 pass, including replies in flight | Not started |
@@ -98,6 +98,12 @@ problem was found goes in the commit body, not here.
 | 001.6 | Break: `200` written before the commit | "status = 200 after a failed commit, want 5xx" |
 | 001.6 | Break: a job added for a repeated message | "post 2: status = 503, want 200" and "a copy got status 503, want 200" |
 | 001.6 | Break: no duplicate handling on the provider id | "post 2: status = 503, want 200" |
+| 001.7 | Failed first | Against a stub that handed out nothing: every contract case with a job failed with "Claim found no job" or "0 distinct jobs claimed; want 24" |
+| 001.7 | Passes | The nine contract cases on the Postgres queue, with `go test -race` |
+| 001.7 | Break: no conversation-order rule | "Claim returned job …; want none, because the key's earlier job is still unfinished" |
+| 001.7 | Break: leases ignored | Ordering, other-keys and concurrency cases fail ("4 distinct jobs claimed; want 24") |
+| 001.7 | Break: no stale-claim check | "Done with the stale claim: got <nil>, want ErrLeaseLost" |
+| 001.7 | Break: no row locking (`SKIP LOCKED` removed), 20 runs | "job … claimed 3 times; want once" |
 
 ## Deviations
 
@@ -107,6 +113,7 @@ that row and its evidence.
 
 | # | Deviation | Why |
 |---|---|---|
+| 1 | 001.7: the queue interface is `Claim`, `Done` and `Release`, not `Publish` and `Consume` as in Approach; recorded in [decision 004](../../decisions/004-queue-interface-claim-done-release.md) | A job is written in its message's transaction (001.6), the outbox a broker version would relay, so publishing isn't the queue's job. The worker needs to hand a job back when its conversation is locked (001.8), and a claim's attempt number stops a worker whose lease ran out from finishing a job another worker holds |
 
 ## Review findings
 

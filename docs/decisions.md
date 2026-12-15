@@ -40,7 +40,8 @@ The decisions a new reader most needs, most important first. Each links its reco
 |---|---|---|---|---|
 | 1 | Postgres is the first job queue, behind a queue interface | Message and job saved in one transaction, so none is lost; one system to run | $0; throughput bounded by one database | [002](decisions/002-postgres-as-the-first-queue.md) |
 | 2 | An advisory try-lock per conversation, not a row lock | Order within a conversation without holding a transaction across the AI call | One dedicated connection per busy worker | [003](decisions/003-advisory-locks-per-conversation.md) |
-| 3 | Go for the services | Single binaries, standard-library HTTP and testing, race detector for concurrent code | $0 | [001](decisions/001-go-for-the-services.md) |
+| 3 | The queue interface is claim, done and release; jobs are written only through the outbox | A locked conversation's job is handed back at once; a worker whose lease ran out can't finish a job another holds | A broker version must map claim and release onto partitions and offsets, where releasing one job holds back its partition, and needs an outbox relay | [004](decisions/004-queue-interface-claim-done-release.md) |
+| 4 | Go for the services | Single binaries, standard-library HTTP and testing, race detector for concurrent code | $0 | [001](decisions/001-go-for-the-services.md) |
 
 ## Appendix: every decision
 
@@ -51,3 +52,4 @@ Every record in number order, including those superseded.
 | 001 | Go for the services | Accepted | [001](decisions/001-go-for-the-services.md) |
 | 002 | Postgres as the first queue | Accepted | [002](decisions/002-postgres-as-the-first-queue.md) |
 | 003 | Advisory locks per conversation, not row locks | Accepted | [003](decisions/003-advisory-locks-per-conversation.md) |
+| 004 | The queue interface: claim, done and release | Accepted | [004](decisions/004-queue-interface-claim-done-release.md) |
