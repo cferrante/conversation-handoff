@@ -48,9 +48,9 @@ done, and numbers never change.
 | ID | Work | Test that must fail first | Done when | Status |
 |---|---|---|---|---|
 | 001.1 | Spec, decision records 001 to 003, decisions page and roadmap | None: documents only | `make verify-fast` passes | ✅ |
-| 001.2 | Go module, Go pinned in mise, `go vet` and `go test -race` in the gate, the test-database helper, CI starts Postgres | A test that opens a fresh test database fails before the helper exists | The test passes locally and in CI | ✅ |
+| 001.2 | Go module, Go pinned in mise, `gofmt`, `go vet` and `go test -race` in the gate, the test-database helper, CI starts Postgres | A test that opens a fresh test database fails before the helper exists | The test passes locally and in CI | ✅ |
 | 001.3 | Settings: defaults, flags and environment variables for ports and the database address; the secret from the environment only | Defaults, overrides and "no flag for the secret" fail before the `config` package exists | Criterion 7 passes for the settings | ✅ |
-| 001.4 | Schema: tenants, brands with handoff words, conversations with state and version, messages, jobs, opt-outs, outbound messages; the migration runner | Inserting a second message with the same provider id fails; a new brand has the default handoff words | Both tests pass; migrations apply twice with no error | Not started |
+| 001.4 | Schema: tenants, brands with handoff words, the numbers each brand sends from, conversations with state and version, messages, jobs, opt-outs, outbound messages; the migration runner | Inserting a second message with the same provider id fails; a new brand has the default handoff words | Both tests pass; migrations apply twice with no error | ✅ |
 | 001.5 | Webhook signature check | A missing or wrong signature gets `401` and leaves no rows | Criterion 1 passes | Not started |
 | 001.6 | Webhook save first: message and job in one transaction, `200` after commit, duplicates dropped | A failed commit answers `5xx` with no rows; a repeated or concurrent duplicate leaves one message and one job | Criteria 2 (storage part) and 3 pass | Not started |
 | 001.7 | Queue interface, Postgres version and contract tests | A claimed job is invisible to others; an expired lease frees it; a conversation's later job can't be claimed before its earlier one finishes | The contract suite passes against the Postgres version | Not started |
@@ -82,12 +82,21 @@ problem was found goes in the commit body, not here.
 | 001.3 | Passes | `go test -race` on `internal/config` |
 | 001.3 | Break: a `-webhook-secret` flag added | "-webhook-secret was accepted; no flag may carry the secret" |
 | 001.3 | Break: the port's environment variable ignored | "Port = 8091, want 9100" and every bad port accepted |
+| 001.4 | Measured | Before adding the UUID module: 168 GB free on `/`; google/uuid v1.6.0 is 32 KB, already in the module cache |
+| 001.4 | Failed first | Against a stub `Migrate` that applied nothing: "table tenants is missing" (and the other seven); the duplicate-id and default-words tests stopped at "relation \"tenants\" does not exist" |
+| 001.4 | Passes | `go test -race` on `internal/schema` |
+| 001.4 | Break: unique constraint on the provider id removed | "second insert with the same provider id: got <nil>, want a unique violation (23505)" |
+| 001.4 | Break: default handoff words changed | "handoff_words = [agent], want [agent human]" |
+| 001.4 | Break: the runner re-applies a recorded migration | "second Migrate: … relation \"tenants\" already exists" |
 
 ## Deviations
 
+A deviation changes something approved: the scope, an acceptance criterion, a decision record
+or the Approach table. Detail that fills in a row without changing what it promised goes in
+that row and its evidence.
+
 | # | Deviation | Why |
 |---|---|---|
-| 1 | 001.2 adds a `gofmt` check to the gate beside `go vet` and `go test -race` | Formatting drift shows up in review diffs otherwise; the check costs well under a second |
 
 ## Review findings
 
