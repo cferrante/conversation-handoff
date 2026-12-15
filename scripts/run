@@ -1,0 +1,93 @@
+#!/usr/bin/env bash
+# make run: check the prerequisites, create the database, start the fake SMS provider, the
+# API and the worker, play the sample conversation and print it, then stop what it started.
+#
+# Settings (environment): API_PORT (default 8091), FAKE_PROVIDER_PORT (default 8092),
+# DATABASE_URL (default: create and use the database conversation_handoff over the local
+# socket), GO (the Go command, default go), and the usual libpq variables such as PGHOST.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+GO=${GO:-go}
+export API_PORT=${API_PORT:-8091}
+export FAKE_PROVIDER_PORT=${FAKE_PROVIDER_PORT:-8092}
+
+die() {
+	echo "make run: $*" >&2
+	exit 1
+}
+
+# Prerequisites, each with its fix.
+command -v "$GO" >/dev/null 2>&1 ||
+	die "Go is not installed. Install the pinned version with: make setup (needs mise, https://mise.jdx.dev)"
+if ! command -v psql >/dev/null 2>&1 || ! command -v pg_isready >/dev/null 2>&1; then
+	die "PostgreSQL is not installed. Install it with: sudo apt install postgresql, then: sudo -u postgres createuser --createdb \"\$USER\""
+fi
+pg_isready -q -d "${DATABASE_URL:-dbname=postgres}" ||
+	die "can't reach PostgreSQL. Start it with: sudo service postgresql start (PGHOST or DATABASE_URL sets where it runs)"
+
+if [ -z "${DATABASE_URL:-}" ]; then
+	db=conversation_handoff
+	psql -d postgres -Atqc 'select 1' >/dev/null 2>&1 ||
+		die "PostgreSQL is running but won't let $(id -un) in. Create a role: sudo -u postgres createuser --createdb \"\$USER\""
+	if [ "$(psql -d postgres -Atqc "select count(*) from pg_database where datname = '$db'")" = 0 ]; then
+		createdb "$db" || die "can't create the database $db; the role needs CREATEDB: sudo -u postgres psql -c 'alter role \"$(id -un)\" createdb'"
+		echo "make run: created the database $db" >&2
+	fi
+	export DATABASE_URL="dbname=$db"
+fi
+
+for setting in API_PORT FAKE_PROVIDER_PORT; do
+	port=${!setting}
+	if grep -qE ":$port\b" <<<"$(ss -ltn)"; then
+		die "port $port is in use; choose another with $setting=<port> make run"
+	fi
+done
+
+work=$(mktemp -d)
+pids=()
+cleanup() {
+	for pid in "${pids[@]}"; do kill "$pid" 2>/dev/null || true; done
+	for pid in "${pids[@]}"; do wait "$pid" 2>/dev/null || true; done
+	rm -rf "$work"
+}
+trap cleanup EXIT
+
+echo "make run: building" >&2
+"$GO" build -o "$work/bin/" ./cmd/...
+
+# A new signing secret each run, passed to the services through their environment only:
+# never on a command line, in output or on disk.
+WEBHOOK_SECRET=$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')
+export WEBHOOK_SECRET
+export API_URL="http://127.0.0.1:$API_PORT"
+export PROVIDER_URL="http://127.0.0.1:$FAKE_PROVIDER_PORT"
+
+start() { # name, port to wait for (empty: none)
+	"$work/bin/$1" >"$work/$1.log" 2>&1 &
+	pids+=("$!")
+	[ -n "$2" ] || return 0
+	for _ in $(seq 100); do
+		(exec 3<>"/dev/tcp/127.0.0.1/$2") 2>/dev/null && return 0
+		kill -0 "${pids[-1]}" 2>/dev/null || break
+		sleep 0.1
+	done
+	echo "make run: $1 did not start; its log:" >&2
+	sed 's/^/    /' "$work/$1.log" >&2
+	exit 1
+}
+
+echo "make run: starting the fake provider on $FAKE_PROVIDER_PORT, the API on $API_PORT, and the worker" >&2
+start fakeprovider "$FAKE_PROVIDER_PORT"
+start api "$API_PORT"
+start worker ""
+echo >&2
+
+if ! "$work/bin/sample"; then
+	echo >&2
+	for name in api worker fakeprovider; do
+		echo "make run: $name log:" >&2
+		sed 's/^/    /' "$work/$name.log" >&2
+	done
+	exit 1
+fi

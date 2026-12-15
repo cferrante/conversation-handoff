@@ -23,6 +23,7 @@ var (
 	API          = Service{Name: "api", PortEnv: "API_PORT", DefaultPort: 8091}
 	FakeProvider = Service{Name: "fakeprovider", PortEnv: "FAKE_PROVIDER_PORT", DefaultPort: 8092}
 	Worker       = Service{Name: "worker"}
+	Sample       = Service{Name: "sample"}
 )
 
 // Config is one service's settings.
@@ -30,6 +31,8 @@ type Config struct {
 	Port          int
 	DatabaseURL   string
 	WebhookSecret string
+	APIURL        string // where the API listens, for the programs that call it
+	ProviderURL   string // where the SMS provider listens
 }
 
 // Load reads svc's settings from args (flags) and getenv. A flag beats its environment
@@ -43,6 +46,8 @@ func Load(svc Service, args []string, getenv func(string) string) (Config, error
 	if v := getenv("DATABASE_URL"); v != "" {
 		c.DatabaseURL = v
 	}
+	c.APIURL = orDefault(getenv("API_URL"), "http://127.0.0.1:"+strconv.Itoa(API.DefaultPort))
+	c.ProviderURL = orDefault(getenv("PROVIDER_URL"), "http://127.0.0.1:"+strconv.Itoa(FakeProvider.DefaultPort))
 	portText := ""
 	if svc.PortEnv != "" {
 		portText = strconv.Itoa(svc.DefaultPort)
@@ -54,6 +59,8 @@ func Load(svc Service, args []string, getenv func(string) string) (Config, error
 	fs := flag.NewFlagSet(svc.Name, flag.ContinueOnError)
 	fs.SetOutput(io.Discard) // the caller prints the returned error
 	fs.StringVar(&c.DatabaseURL, "database-url", c.DatabaseURL, "Postgres connection string (env DATABASE_URL)")
+	fs.StringVar(&c.APIURL, "api-url", c.APIURL, "the API's address (env API_URL)")
+	fs.StringVar(&c.ProviderURL, "provider-url", c.ProviderURL, "the SMS provider's address (env PROVIDER_URL)")
 	if svc.PortEnv != "" {
 		fs.StringVar(&portText, "port", portText, "port to listen on (env "+svc.PortEnv+")")
 	}
@@ -69,4 +76,11 @@ func Load(svc Service, args []string, getenv func(string) string) (Config, error
 		c.Port = p
 	}
 	return c, nil
+}
+
+func orDefault(v, def string) string {
+	if v == "" {
+		return def
+	}
+	return v
 }

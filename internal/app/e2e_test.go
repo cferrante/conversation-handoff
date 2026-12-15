@@ -56,7 +56,7 @@ func TestADuplicateAQuestionThenAgentGetExactlyOneAIReply(t *testing.T) {
 		{ProviderMessageID: "SM-2", From: customer, To: brandNumber, Body: "agent"},
 		{ProviderMessageID: "SM-3", From: customer, To: brandNumber, Body: "hello? is anyone there?"},
 	} {
-		if err := fake.Deliver(ctx, api.URL+"/webhook", secret, m); err != nil {
+		if err := fakeprovider.Deliver(ctx, api.URL+"/webhook", secret, m); err != nil {
 			t.Fatalf("deliver %s: %v", m.ProviderMessageID, err)
 		}
 	}

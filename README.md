@@ -29,6 +29,48 @@ make setup
 
 It installs the pinned tools, Go included, and ends with `setup: done`.
 
+### Try it yourself
+
+```sh
+make run
+```
+
+It builds and starts the fake SMS provider, the API and the worker, plays a short
+conversation against them, prints it, then stops everything it started. The first run
+creates the database `conversation_handoff`; later runs reuse it. From one run:
+
+```text
+make run: created the database conversation_handoff
+make run: building
+make run: starting the fake provider on 8092, the API on 8091, and the worker
+
+Sample conversation: a customer at +15551383827 texts Sample Brand at +15550199
+
+  customer -> What are your hours?
+             saved, and its job queued
+  customer -> What are your hours?   (the provider retries the webhook)
+             dropped: this message is already saved
+  brand    <- Thanks for your message. This is the automated assistant; a person can help if you reply AGENT.
+             the AI's reply, sent once
+  customer -> agent
+             handed to a person: the conversation is now waiting
+  customer -> hello? is anyone there?
+             saved; the AI stays quiet while the conversation waits for a person
+
+The provider sent 1 message in all, and nothing after "agent".
+```
+
+The settings, each an environment variable:
+
+| Setting | Default |
+|---|---|
+| `API_PORT` | `8091` |
+| `FAKE_PROVIDER_PORT` | `8092` |
+| `DATABASE_URL` | `dbname=conversation_handoff`, over the local socket |
+
+If Go or PostgreSQL is missing or Postgres isn't running, `make run` stops and names the
+command that fixes it.
+
 ### Check everything
 
 ```sh

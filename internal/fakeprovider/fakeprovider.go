@@ -71,7 +71,7 @@ func (s *Server) Sent() []provider.Message {
 
 // Deliver posts an inbound message to the webhook at url, signed with secret, as the
 // provider does when a customer texts a brand. Any answer but 200 is an error.
-func (s *Server) Deliver(ctx context.Context, url string, secret []byte, m webhook.Inbound) error {
+func Deliver(ctx context.Context, url string, secret []byte, m webhook.Inbound) error {
 	body, err := json.Marshal(m)
 	if err != nil {
 		return err

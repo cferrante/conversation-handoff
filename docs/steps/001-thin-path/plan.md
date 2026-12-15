@@ -58,7 +58,7 @@ done, and numbers never change.
 | 001.9 | Intent rules and the stub AI behind its interface; the handler that records an opt-out, hands off, or asks the AI; the number each message was sent to saved (migration 0002), so a reply goes out from it | Opt-out and handoff cases from the spec, including the per-brand words and `Cancel my order` | Criteria 5 (recording) and 6 (state change) pass | ✅ |
 | 001.10 | Sender with the opt-out and state re-check, keyed by the inbound id; the provider's confirmation recorded (migration 0003), so a confirmed send isn't repeated; the provider client and the fake provider | A reply is sent to an opted-out number, after a handoff, or twice on redelivery | Criteria 2 (one reply), 5 and 6 pass, including replies in flight | ✅ |
 | 001.11 | End-to-end test: the fake provider posts a duplicate, a question, then `agent`; the parts wired as the programs will run them | Exactly one AI reply and nothing after `agent` | It passes, and fails when the guards against an AI reply after a handoff are removed; each guard alone is caught by its own row's tests (001.9, 001.10) | ✅ |
-| 001.12 | `make run` and the README's "try it yourself" section | Run with Postgres stopped or Go missing: it must exit non-zero and name the fix | Criterion 8 passes from a fresh clone; the README's sample output is copied from that run | Not started |
+| 001.12 | `make run` and the README's "try it yourself" section; the programs it starts (API, worker, fake provider) and the sample conversation it plays; the API and provider addresses as settings | Run with Postgres stopped or Go missing: it must exit non-zero and name the fix | Criterion 8 passes from a fresh clone; the README's sample output is copied from that run | ✅ |
 | 001.13 | Close the step: review, findings recorded, README status and roadmap updated | None: documents only | Every finding has an outcome; `make verify` passes | Not started |
 
 ## Evidence
@@ -133,6 +133,13 @@ problem was found goes in the commit body, not here.
 | 001.11 | Break: the handler asks the AI after a handoff | Not caught here: the sender drops the reply in state `waiting`. Caught by 001.9's handler test |
 | 001.11 | Break: the sender's state and version re-check removed | Not caught here: within one conversation the handler never asks the AI after a handoff. Caught by 001.10's sender tests |
 | 001.11 | Break: both of those removed together | "the provider sent 2 messages" |
+| 001.12 | Failed first | Config: "defaults: API \"\", provider \"\"" and "flag provided but not defined: -provider-url". `scripts/run_test.sh` before `scripts/run` existed: all five checks failed (no Go, no Postgres, full run) |
+| 001.12 | Passes | `scripts/run_test.sh`, run by `make verify-fast`: Go missing, Postgres unreachable, and a full run on a throwaway database and free ports, with nothing left listening after it |
+| 001.12 | Criterion 8 from a fresh clone | Cloned, `make setup`, then `make run` with no database: it created `conversation_handoff` and printed the conversation the README shows; a second run reused the database |
+| 001.12 | Postgres stopped | Tested by pointing `PGHOST` at a folder with no server, which `pg_isready` sees as Postgres not running; stopping the service needs `sudo`, so that is in the click-through steps |
+| 001.12 | Break: no Go check | "output lacks: Go is not installed" |
+| 001.12 | Break: no Postgres check | "output lacks: can't reach PostgreSQL" |
+| 001.12 | Break: services not stopped at the end | "a service is still listening after the run" |
 
 ## Deviations
 

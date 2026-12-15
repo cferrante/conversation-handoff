@@ -96,3 +96,23 @@ func TestSecretComesFromTheEnvironmentOnly(t *testing.T) {
 		}
 	}
 }
+
+// The worker reaches the provider, and the sample reaches the API and the provider; their
+// addresses default from the default ports and are settings like the rest.
+func TestServiceAddressesDefaultFromThePortsAndCanBeSet(t *testing.T) {
+	c, err := config.Load(config.Sample, nil, env(nil))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if c.APIURL != "http://127.0.0.1:8091" || c.ProviderURL != "http://127.0.0.1:8092" {
+		t.Errorf("defaults: API %q, provider %q", c.APIURL, c.ProviderURL)
+	}
+	c, err = config.Load(config.Worker, []string{"-provider-url", "http://127.0.0.1:9300"},
+		env(map[string]string{"API_URL": "http://127.0.0.1:9200", "PROVIDER_URL": "http://127.0.0.1:9100"}))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if c.APIURL != "http://127.0.0.1:9200" || c.ProviderURL != "http://127.0.0.1:9300" {
+		t.Errorf("overrides: API %q, provider %q; want the environment's API and the flag's provider", c.APIURL, c.ProviderURL)
+	}
+}

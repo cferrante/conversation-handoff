@@ -15,3 +15,8 @@ go-vet:
 # since the tests depend on the database as well as the code.
 go-test:
 	@go test -race -count=1 ./...
+
+# make run: start everything and play the sample conversation (scripts/run says how).
+.PHONY: run
+run:
+	@scripts/run

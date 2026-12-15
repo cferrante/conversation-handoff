@@ -2,6 +2,9 @@
 package app
 
 import (
+	"context"
+	"fmt"
+	"log/slog"
 	"net/http"
 	"time"
 
@@ -35,4 +38,36 @@ func Worker(db *pgxpool.Pool, providerURL string) *worker.Worker {
 		Sender: &sender.Sender{DB: db, Provider: &provider.HTTPClient{BaseURL: providerURL}},
 	}
 	return &worker.Worker{DB: db, Queue: &pgqueue.Queue{DB: db}, Handle: h.Handle, Lease: Lease}
+}
+
+// Serve listens on 127.0.0.1:port until ctx ends, then shuts down within five seconds.
+func Serve(ctx context.Context, port int, h http.Handler) error {
+	srv := &http.Server{Addr: fmt.Sprintf("127.0.0.1:%d", port), Handler: h, ReadHeaderTimeout: 10 * time.Second}
+	errc := make(chan error, 1)
+	go func() { errc <- srv.ListenAndServe() }()
+	select {
+	case err := <-errc:
+		return err
+	case <-ctx.Done():
+		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		return srv.Shutdown(shutdown)
+	}
+}
+
+// RunWorker handles jobs until ctx ends, pausing briefly whenever none is ready. A failed job
+// is logged and left for its lease to run out, then tried again.
+func RunWorker(ctx context.Context, w *worker.Worker) {
+	for ctx.Err() == nil {
+		worked, err := w.RunOnce(ctx)
+		if err != nil && ctx.Err() == nil {
+			slog.Error("worker: job failed; it will be tried again", "err", err)
+		}
+		if !worked {
+			select {
+			case <-ctx.Done():
+			case <-time.After(100 * time.Millisecond):
+			}
+		}
+	}
 }
