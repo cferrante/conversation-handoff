@@ -4,5 +4,5 @@
 [tools]
 gitleaks = "8.30.1"
 shfmt = "3.12.0"
-actionlint = "1.7.12"
+"aqua:rhysd/actionlint" = "1.7.12"
 shellcheck = "0.12.0"
