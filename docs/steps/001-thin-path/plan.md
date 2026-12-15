@@ -48,8 +48,8 @@ done, and numbers never change.
 | ID | Work | Test that must fail first | Done when | Status |
 |---|---|---|---|---|
 | 001.1 | Spec, decision records 001 to 003, decisions page and roadmap | None: documents only | `make verify-fast` passes | ✅ |
-| 001.2 | Go module, Go pinned in mise, `go vet` and `go test -race` in the gate, the test-database helper, CI starts Postgres | A test that opens a fresh test database fails before the helper exists | The test passes locally and in CI | In progress |
-| 001.3 | Settings: defaults, flags and environment variables for ports and the database address; the secret from the environment only | Defaults, overrides and "no flag for the secret" fail before the `config` package exists | Criterion 7 passes for the settings | Not started |
+| 001.2 | Go module, Go pinned in mise, `go vet` and `go test -race` in the gate, the test-database helper, CI starts Postgres | A test that opens a fresh test database fails before the helper exists | The test passes locally and in CI | ✅ |
+| 001.3 | Settings: defaults, flags and environment variables for ports and the database address; the secret from the environment only | Defaults, overrides and "no flag for the secret" fail before the `config` package exists | Criterion 7 passes for the settings | ✅ |
 | 001.4 | Schema: tenants, brands with handoff words, conversations with state and version, messages, jobs, opt-outs, outbound messages; the migration runner | Inserting a second message with the same provider id fails; a new brand has the default handoff words | Both tests pass; migrations apply twice with no error | Not started |
 | 001.5 | Webhook signature check | A missing or wrong signature gets `401` and leaves no rows | Criterion 1 passes | Not started |
 | 001.6 | Webhook save first: message and job in one transaction, `200` after commit, duplicates dropped | A failed commit answers `5xx` with no rows; a repeated or concurrent duplicate leaves one message and one job | Criteria 2 (storage part) and 3 pass | Not started |
@@ -77,6 +77,11 @@ problem was found goes in the commit body, not here.
 | 001.2 | Break: Postgres unreachable | `make verify-fast` fails: "testdb: can't reach Postgres (is it running? TEST_DATABASE_URL sets where)" |
 | 001.2 | Break: unformatted Go file | `make verify-fast` fails: "go-fmt: run gofmt -w on: …" |
 | 001.2 | Passes | `make verify` locally |
+| 001.2 | Passes | CI run 49638071874 on `683aff9`: `make verify` passed against the runner's PostgreSQL 16.16 |
+| 001.3 | Failed first | Against a stub `Load` returning empty settings: every test failed on its values (port 0, empty database address, flags and secret flag accepted) |
+| 001.3 | Passes | `go test -race` on `internal/config` |
+| 001.3 | Break: a `-webhook-secret` flag added | "-webhook-secret was accepted; no flag may carry the secret" |
+| 001.3 | Break: the port's environment variable ignored | "Port = 8091, want 9100" and every bad port accepted |
 
 ## Deviations
 
