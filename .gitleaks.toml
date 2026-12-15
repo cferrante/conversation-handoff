@@ -1,0 +1,6 @@
+# Secret scanning for this repo: gitleaks' full default rule set, with no exceptions.
+# An allowlist entry needs a decision record first; never add one to silence a finding.
+# Used by make verify, and so by CI, over the full history.
+
+[extend]
+useDefault = true

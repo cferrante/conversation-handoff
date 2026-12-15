@@ -1,0 +1,2 @@
+# Resolve `source` paths from each script's own folder, so shellcheck works from any folder.
+source-path=SCRIPTDIR

@@ -1,0 +1,99 @@
+# Contributing
+
+## Getting started
+
+1. Install [mise](https://mise.jdx.dev) (`curl -fsSL https://mise.run | sh`), clone the
+   repo, then run `make setup`. It installs the tools `mise.toml` pins, from the downloads and
+   checksums in `mise.lock`; make's targets run those versions. To add or upgrade a tool,
+   change `mise.toml`, then run `mise lock --platform linux-x64` and commit both files.
+2. Run `make verify`. It should end with "verify: all checks passed".
+
+## How a change is made
+
+1. **Spec, then plan.** [docs/roadmap.md](docs/roadmap.md) lists the milestones, every step
+   and at most two next ones. A step starts as a folder in `docs/steps/`, copied from
+   `docs/steps/000-template/` and listed in the roadmap, whose `spec.md` (outcome, scope, acceptance criteria, constraints, decisions) is agreed before
+   anything else, then its `plan.md`, which is shown before the first commit. Every plan has
+   one shape: a header line (Milestone · Step · Status, the status matching the roadmap
+   row); `## Approach` and `## Known pitfalls, handled up front`, tables of how each part is
+   built and which row handles each risk; `## Work`, a table of ID (`NNN.N`, cited by
+   commits, deviations and findings) | Work | Test that must fail first | Done when |
+   Status; `## Evidence`, one line per check (ID | Check | Result), each check named
+   Failed first, Passed first time, Passes, Break: *what was broken*, or Measured;
+   `## Deviations`; `## Review findings`. A status of ✅ counts as Done. Rows run in the
+   order the work is done and are never renumbered. A gap found mid-step that is part of the step's outcome
+   becomes a new row (and a criterion, once agreed), fixed in its own commit. "Done when"
+   must be checkable before the merge; anything measurable only later goes in a decision
+   record's update note.
+   A step that builds nothing has a plan with its outcome and no spec. While a spec is a
+   Draft, each point not yet settled is marked `[NEEDS CLARIFICATION]`; an Approved spec
+   holds none.
+2. **A branch and pull request per step.** Nothing is committed to `main` directly.
+3. **Test first.** A new test is seen failing for the right reason before the code that
+   makes it pass. A test that passes on its first run is suspect: break the code on purpose
+   to prove the test catches it.
+4. **One logical change per commit,** each leaving `make verify-fast` green. The subject
+   follows [Conventional Commits](https://www.conventionalcommits.org):
+   `type(scope): description` or `type: description`, imperative, lower-case after the colon,
+   at most 72 characters, with `!` before the colon for a breaking change ("feat(retry): add
+   the retry limit"). The type is one of `feat`, `fix`, `docs`, `test`, `refactor`, `ci`,
+   `chore` or `dev` (the developer tooling: tasks, hooks, local setup). Only git's own merge,
+   revert, `fixup!`, `squash!` and `amend!` subjects take another form. The body says why.
+   A check this repo adds (its own lint or tests) goes in `repo.mk` as a target listed in
+   `REPO_CHECKS`, and a script to lint in `REPO_SHELL_FILES`, never in the `Makefile`, which
+   holds only the common targets. A warning a script must keep is disabled in the script
+   itself, with its reason, where review sees it.
+5. **Review in a fresh context** at the end of each step, by someone or an agent that
+   didn't write the change. Each finding is reproduced (or shown not to hold) before it is
+   fixed, test-first, one commit per change, and gets an outcome in the step's plan: fixed
+   (with the commit), skipped (with why) or no change needed (with why).
+6. **Show how to try it.** A change anyone can run comes with numbered steps and the output
+   each one shows, run exactly as written first; they go in the pull request's `## Testing`
+   section, not in committed files.
+7. **Close the step, then merge only green.** Before the merge, the step's roadmap row and
+   spec are set to Done, and its milestone too if it was the last step; the step's plan
+   isn't edited after. CI runs `make setup verify` on every pull request. In a clone with
+   no remote there is no pull request: with `make verify` green on the step's branch, it
+   reaches `main` by fast-forward, `git switch main && git merge --ff-only <branch>`. A
+   fast-forward adds no commit, so every commit on `main` was checked on its branch: `main`
+   gets no merge commits, cherry-picks or reverts. A branch that has fallen behind is rebased
+   first.
+
+Anything not done as planned is recorded as a deviation in the step it belongs to.
+
+## Files that gate a merge
+
+CI (`.github/workflows/`) and the secret-scan config (`.gitleaks.toml`) decide what a change
+must pass. A change to one comes with a test showing what it must block and what it must
+still allow.
+
+Rules that apply only to some files (a language, migrations) go in `.claude/rules/*.md`, each
+with a `paths:` header, added with the first code they cover; list the folder in `AGENTS.md`
+then.
+
+## Decisions
+
+[docs/decisions.md](docs/decisions.md) is the front page: the architecture diagram, the ten
+decisions a new reader most needs, and an appendix linking every record.
+
+- A choice between real options gets a record in `docs/decisions/` (from
+  `000-template.md`), and a row in the appendix. Costs are measured or quoted from a dated
+  source. A record that is replaced stays, marked "Superseded by NNN".
+- A milestone or next step names only the outcome it must reach, never the tool. Its records
+  are written with its spec, so their costs are current, and the spec links them.
+- A decision that adds a part or changes how data flows updates the diagram in the same commit.
+- The tables must stay complete; review checks them, and whether the top ten and the diagram
+  still hold.
+
+## Writing for a public reader
+
+The repo, its history and its pull requests are written to be read by anyone:
+
+- Describe the system and its users by role ("a billing analyst").
+- No personal names, home paths, machine names or emails, apart from GitHub noreply
+  addresses in commit metadata. State a measured platform as a spec ("Ubuntu 26.04,
+  x86-64, 8 cores").
+- Every decision is written with this repo's own reasons and costs.
+- No working notes: unanswered questions and drafts are kept outside the repo.
+
+Review checks each of these.

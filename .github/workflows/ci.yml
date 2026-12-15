@@ -1,0 +1,31 @@
+# Runs make verify, this repo's own gate (its lint and tests, and the full-history secret scan),
+# on a clean machine. mise comes from its action at a pinned version; make setup installs the tools mise.toml pins, from
+# mise.lock's checksummed downloads (so the action neither installs nor caches them).
+name: ci
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          version: 2026.12.6
+          install: false
+          cache: false
+      - name: make setup
+        run: make setup
+      - name: make verify
+        run: make verify
