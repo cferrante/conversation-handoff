@@ -27,5 +27,12 @@ jobs:
           cache: false
       - name: make setup
         run: make setup
+      # The Go tests need Postgres. The runner has it installed but stopped; start it and give
+      # the runner's user a role that may create databases, reached over the local socket.
+      - name: start Postgres
+        run: |
+          sudo systemctl start postgresql.service
+          sudo -u postgres createuser --createdb "$USER"
+          psql -d postgres -Atc 'select version()'
       - name: make verify
         run: make verify

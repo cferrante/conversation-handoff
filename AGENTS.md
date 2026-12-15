@@ -35,4 +35,6 @@ How work is done here: [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Gotchas
 
-<!-- What surprised someone once, and what to do about it. -->
+- The Go tests need a running Postgres and a role with `CREATEDB`; each `testdb.New` call gets its
+  own throwaway database from `internal/testdb`. `TEST_DATABASE_URL` sets the server
+  (default: the local Unix socket, database `postgres`).

@@ -48,7 +48,7 @@ done, and numbers never change.
 | ID | Work | Test that must fail first | Done when | Status |
 |---|---|---|---|---|
 | 001.1 | Spec, decision records 001 to 003, decisions page and roadmap | None: documents only | `make verify-fast` passes | ✅ |
-| 001.2 | Go module, Go pinned in mise, `go vet` and `go test -race` in the gate, the test-database helper, CI starts Postgres | A test that opens a fresh test database fails before the helper exists | The test passes locally and in CI | Not started |
+| 001.2 | Go module, Go pinned in mise, `go vet` and `go test -race` in the gate, the test-database helper, CI starts Postgres | A test that opens a fresh test database fails before the helper exists | The test passes locally and in CI | In progress |
 | 001.3 | Settings: defaults, flags and environment variables for ports and the database address; the secret from the environment only | Defaults, overrides and "no flag for the secret" fail before the `config` package exists | Criterion 7 passes for the settings | Not started |
 | 001.4 | Schema: tenants, brands with handoff words, conversations with state and version, messages, jobs, opt-outs, outbound messages; the migration runner | Inserting a second message with the same provider id fails; a new brand has the default handoff words | Both tests pass; migrations apply twice with no error | Not started |
 | 001.5 | Webhook signature check | A missing or wrong signature gets `401` and leaves no rows | Criterion 1 passes | Not started |
@@ -70,11 +70,19 @@ problem was found goes in the commit body, not here.
 | ID | Check | Result |
 |---|---|---|
 | 001.1 | Passes | `make verify-fast` passes |
+| 001.2 | Measured | Before downloading: 169 GB free on `/`; the Go 1.27.1 toolchain 70.6 MB, pgx v5.13.0 0.8 MB |
+| 001.2 | Failed first | Against a stub `New` that returned the shared database: "both calls returned database \"postgres\"" and "database \"postgres\" still exists after its test ended" |
+| 001.2 | Passes | `go test -race` on `internal/testdb`; no `test_` databases left afterwards |
+| 001.2 | Break: database not dropped | "database \"test_…\" still exists after its test ended" |
+| 001.2 | Break: Postgres unreachable | `make verify-fast` fails: "testdb: can't reach Postgres (is it running? TEST_DATABASE_URL sets where)" |
+| 001.2 | Break: unformatted Go file | `make verify-fast` fails: "go-fmt: run gofmt -w on: …" |
+| 001.2 | Passes | `make verify` locally |
 
 ## Deviations
 
 | # | Deviation | Why |
 |---|---|---|
+| 1 | 001.2 adds a `gofmt` check to the gate beside `go vet` and `go test -race` | Formatting drift shows up in review diffs otherwise; the check costs well under a second |
 
 ## Review findings
 
