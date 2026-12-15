@@ -51,7 +51,7 @@ done, and numbers never change.
 | 001.2 | Go module, Go pinned in mise, `gofmt`, `go vet` and `go test -race` in the gate, the test-database helper, CI starts Postgres | A test that opens a fresh test database fails before the helper exists | The test passes locally and in CI | ✅ |
 | 001.3 | Settings: defaults, flags and environment variables for ports and the database address; the secret from the environment only | Defaults, overrides and "no flag for the secret" fail before the `config` package exists | Criterion 7 passes for the settings | ✅ |
 | 001.4 | Schema: tenants, brands with handoff words, the numbers each brand sends from, conversations with state and version, messages, jobs, opt-outs, outbound messages; the migration runner | Inserting a second message with the same provider id fails; a new brand has the default handoff words | Both tests pass; migrations apply twice with no error | ✅ |
-| 001.5 | Webhook signature check | A missing or wrong signature gets `401` and leaves no rows | Criterion 1 passes | Not started |
+| 001.5 | Webhook signature check | A missing or wrong signature gets `401` and leaves no rows | Criterion 1 passes; 001.6 repeats it against the database, with no rows saved | ✅ |
 | 001.6 | Webhook save first: message and job in one transaction, `200` after commit, duplicates dropped | A failed commit answers `5xx` with no rows; a repeated or concurrent duplicate leaves one message and one job | Criteria 2 (storage part) and 3 pass | Not started |
 | 001.7 | Queue interface, Postgres version and contract tests | A claimed job is invisible to others; an expired lease frees it; a conversation's later job can't be claimed before its earlier one finishes | The contract suite passes against the Postgres version | Not started |
 | 001.8 | Worker with the per-conversation advisory lock | Two workers on one conversation process its messages out of order or at the same time | Criterion 4 passes, and its test fails when the lock is removed | Not started |
@@ -88,6 +88,11 @@ problem was found goes in the commit body, not here.
 | 001.4 | Break: unique constraint on the provider id removed | "second insert with the same provider id: got <nil>, want a unique violation (23505)" |
 | 001.4 | Break: default handoff words changed | "handoff_words = [agent], want [agent human]" |
 | 001.4 | Break: the runner re-applies a recorded migration | "second Migrate: … relation \"tenants\" already exists" |
+| 001.5 | Failed first | Against a stub that passed every request: each refusal case got 200 and reached the saving handler; the empty-secret and oversized-body cases too |
+| 001.5 | Passes | `go test -race` on `internal/webhook` |
+| 001.5 | Break: an empty secret allowed | "status = 200, reached handler = true; want 401 and not reached" |
+| 001.5 | Break: the body not passed on after the check | "the handler got body \"\", want the request's body" |
+| 001.5 | Break: any well-formed signature accepted | "status = 200, want 401" and "the request reached the handler that saves messages" |
 
 ## Deviations
 
