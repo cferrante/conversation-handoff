@@ -79,8 +79,8 @@ func TestASecondMessageWithTheSameProviderIDIsRefused(t *testing.T) {
 	ctx := context.Background()
 	db := migrated(t)
 	tenant, brand, conv := conversation(t, db)
-	insert := `insert into messages (id, tenant_id, brand_id, conversation_id, provider_message_id, body)
-	           values ($1, $2, $3, $4, 'SM-1', 'hello')`
+	insert := `insert into messages (id, tenant_id, brand_id, conversation_id, provider_message_id, to_number, body)
+	           values ($1, $2, $3, $4, 'SM-1', '+15550199', 'hello')`
 	if _, err := db.Exec(ctx, insert, newID(t), tenant, brand, conv); err != nil {
 		t.Fatalf("first insert: %v", err)
 	}

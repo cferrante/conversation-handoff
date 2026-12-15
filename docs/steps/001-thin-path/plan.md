@@ -55,7 +55,7 @@ done, and numbers never change.
 | 001.6 | Webhook save first: message and job in one transaction, `200` after commit, duplicates dropped; malformed messages `400`, an unknown brand number `422`; a test helper for a migrated database | A failed commit answers `5xx` with no rows; a repeated or concurrent duplicate leaves one message and one job | Criteria 2 (storage part) and 3 pass | ✅ |
 | 001.7 | Queue interface, Postgres version and contract tests | A claimed job is invisible to others; an expired lease frees it; a conversation's later job can't be claimed before its earlier one finishes | The contract suite passes against the Postgres version | ✅ |
 | 001.8 | Worker with the per-conversation advisory lock | Two workers on one conversation process its messages out of order or at the same time | Criterion 4 passes, and its test fails when the lock is removed | ✅ |
-| 001.9 | Intent rules and the stub AI behind its interface | Opt-out and handoff cases from the spec, including the per-brand words and `Cancel my order` | Criteria 5 (recording) and 6 (state change) pass | Not started |
+| 001.9 | Intent rules and the stub AI behind its interface; the handler that records an opt-out, hands off, or asks the AI; the number each message was sent to saved (migration 0002), so a reply goes out from it | Opt-out and handoff cases from the spec, including the per-brand words and `Cancel my order` | Criteria 5 (recording) and 6 (state change) pass | ✅ |
 | 001.10 | Sender with the opt-out and state re-check, keyed by the inbound id; the fake provider | A reply is sent to an opted-out number, after a handoff, or twice on redelivery | Criteria 2 (one reply), 5 and 6 pass, including replies in flight | Not started |
 | 001.11 | End-to-end test: the fake provider posts a duplicate, a question, then `agent` | Exactly one AI reply and nothing after `agent` | It passes, and fails when the sender's state re-check is removed | Not started |
 | 001.12 | `make run` and the README's "try it yourself" section | Run with Postgres stopped or Go missing: it must exit non-zero and name the fix | Criterion 8 passes from a fresh clone; the README's sample output is copied from that run | Not started |
@@ -108,6 +108,15 @@ problem was found goes in the commit body, not here.
 | 001.8 | Passes | The three worker tests, five runs with `go test -race` |
 | 001.8 | Break: lock and unlock removed, 3 runs | "two handlers ran for one conversation at the same time", 3 of 3 |
 | 001.8 | Break: unlock removed | "the conversation is still locked after its handler failed", checked from a separate connection |
+| 001.8 | Passes | CI run 49651212963 on `c3b1782`: rows 001.3 to 001.8 pass `make verify` against the runner's PostgreSQL 16.16 |
+| 001.9 | Failed first | Against a stub classifier: every opt-out and handoff case "= None"; against a stub handler: "0 opt-outs recorded", "state \"ai\" version 1 after a handoff word", "AI calls 0, replies 0; want 1 each"; with the column missing: "column \"to_number\" does not exist" |
+| 001.9 | Failed first | "opt-out" and "OPT-OUT." were not opt-outs while the classifier also required no punctuation inside the message; that check was removed |
+| 001.9 | Passes | `go test -race` on every package |
+| 001.9 | Break: an opt-out word at the start counts | "Classify(\"Cancel my order\") = OptOut, want not an opt-out" |
+| 001.9 | Break: the AI asked in state `waiting` | "AI calls 1, replies 1 after the handoff; want 0" |
+| 001.9 | Break: a handoff doesn't raise the version | "state \"waiting\" version 1 after a handoff word; want waiting, 2" |
+| 001.9 | Break: the reply sent from the wrong number | "reply = {… From:+15550100 …}, want {… From:+15550198 …}" |
+| 001.9 | Break: the AI asked for an opted-out customer | "an opted-out customer got AI calls 1, replies 1; want 0" |
 
 ## Deviations
 

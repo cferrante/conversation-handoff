@@ -74,6 +74,14 @@ func TestASignedMessageIsSavedWithItsJob(t *testing.T) {
 	if !sameMessage {
 		t.Error("the job doesn't point at the saved message and its conversation")
 	}
+	// A reply goes out from the number the customer texted, so it is saved with the message.
+	var to string
+	if err := db.QueryRow(context.Background(), "select to_number from messages").Scan(&to); err != nil {
+		t.Fatalf("read the number texted: %v", err)
+	}
+	if to != brandNumber {
+		t.Errorf("to_number = %q, want %q", to, brandNumber)
+	}
 }
 
 // Criterion 1, against the database: a refused request leaves no rows.

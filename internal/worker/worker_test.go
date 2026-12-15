@@ -57,8 +57,8 @@ func (f *fixture) queueMessage(t *testing.T, conv uuid.UUID) {
 		f.conversations[conv] = true
 	}
 	msg := uuid.Must(uuid.NewV7())
-	f.exec(t, `insert into messages (id, tenant_id, brand_id, conversation_id, provider_message_id, body)
-		values ($1, $2, $3, $4, $5, 'hi')`, msg, f.tenant, f.brand, conv, msg.String())
+	f.exec(t, `insert into messages (id, tenant_id, brand_id, conversation_id, provider_message_id, to_number, body)
+		values ($1, $2, $3, $4, $5, '+15550199', 'hi')`, msg, f.tenant, f.brand, conv, msg.String())
 	f.exec(t, `insert into jobs (id, tenant_id, brand_id, conversation_id, message_id) values ($1, $2, $3, $4, $5)`,
 		uuid.Must(uuid.NewV7()), f.tenant, f.brand, conv, msg)
 	f.messageOrder[conv] = append(f.messageOrder[conv], msg)

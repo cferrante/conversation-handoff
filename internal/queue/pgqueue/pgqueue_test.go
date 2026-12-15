@@ -31,8 +31,8 @@ func TestContract(t *testing.T) {
 			}{
 				{`insert into conversations (id, tenant_id, brand_id, customer_number)
 				  values ($1, $2, $3, $4) on conflict do nothing`, []any{key, tenant, brand, key.String()}},
-				{`insert into messages (id, tenant_id, brand_id, conversation_id, provider_message_id, body)
-				  values ($1, $2, $3, $4, $5, 'hello')`, []any{msg, tenant, brand, key, msg.String()}},
+				{`insert into messages (id, tenant_id, brand_id, conversation_id, provider_message_id, to_number, body)
+				  values ($1, $2, $3, $4, $5, '+15550199', 'hello')`, []any{msg, tenant, brand, key, msg.String()}},
 				{`insert into jobs (id, tenant_id, brand_id, conversation_id, message_id)
 				  values ($1, $2, $3, $4, $5)`, []any{job, tenant, brand, key, msg}},
 			} {

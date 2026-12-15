@@ -1,0 +1,83 @@
+// Package conversation decides what happens to each inbound message.
+package conversation
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/cferrante/conversation-handoff/internal/ai"
+	"github.com/cferrante/conversation-handoff/internal/intent"
+	"github.com/cferrante/conversation-handoff/internal/queue"
+)
+
+// Reply is a message to send to the customer.
+type Reply struct {
+	ConversationID uuid.UUID
+	ReplyTo        uuid.UUID // the inbound message; one reply per inbound message
+	From, To       string
+	Body           string
+	Version        int64 // the conversation's version when the reply was decided
+}
+
+// Sender sends replies.
+type Sender interface {
+	Send(ctx context.Context, r Reply) error
+}
+
+// Handler handles one inbound message, with its conversation locked by the worker. The
+// intent check runs first, so a request to stop or to reach a person is honoured before the
+// AI can answer it. Only one party may reply in each state: the AI only in state ai.
+type Handler struct {
+	DB     *pgxpool.Pool
+	AI     ai.Replier
+	Sender Sender
+}
+
+func (h *Handler) Handle(ctx context.Context, job queue.Job) error {
+	var (
+		body, to, customer, state string
+		version                   int64
+		brand                     uuid.UUID
+		words                     []string
+		optedOut                  bool
+	)
+	err := h.DB.QueryRow(ctx, `
+		select m.body, m.to_number, c.customer_number, c.state, c.version, c.brand_id, b.handoff_words,
+		       exists (select 1 from opt_outs o where o.brand_id = c.brand_id and o.customer_number = c.customer_number)
+		from messages m
+		join conversations c on c.id = m.conversation_id
+		join brands b on b.id = c.brand_id
+		where m.id = $1`, job.MessageID).Scan(&body, &to, &customer, &state, &version, &brand, &words, &optedOut)
+	if err != nil {
+		return fmt.Errorf("conversation: read message %v: %w", job.MessageID, err)
+	}
+
+	switch intent.Classify(body, words) {
+	case intent.OptOut:
+		// Covers every number the brand sends from, for this customer number.
+		_, err := h.DB.Exec(ctx, `insert into opt_outs (tenant_id, brand_id, customer_number)
+			select tenant_id, brand_id, customer_number from conversations where id = $1
+			on conflict do nothing`, job.ConversationID)
+		return err
+	case intent.Handoff:
+		// Only from ai: a later request for a person while already waiting changes nothing.
+		_, err := h.DB.Exec(ctx, `update conversations set state = 'waiting', version = version + 1
+			where id = $1 and state = 'ai'`, job.ConversationID)
+		return err
+	}
+
+	if state != "ai" || optedOut {
+		return nil
+	}
+	text, err := h.AI.Reply(ctx, ai.Request{Text: body})
+	if err != nil {
+		return fmt.Errorf("conversation: AI reply: %w", err)
+	}
+	return h.Sender.Send(ctx, Reply{
+		ConversationID: job.ConversationID, ReplyTo: job.MessageID,
+		From: to, To: customer, Body: text, Version: version,
+	})
+}

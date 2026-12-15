@@ -78,9 +78,9 @@ func save(ctx context.Context, tx pgx.Tx, in Inbound) error {
 
 	// A repeated provider id inserts nothing, and then no job is added either.
 	msg := uuid.Must(uuid.NewV7())
-	tag, err := tx.Exec(ctx, `insert into messages (id, tenant_id, brand_id, conversation_id, provider_message_id, body)
-		values ($1, $2, $3, $4, $5, $6) on conflict (provider_message_id) do nothing`,
-		msg, tenant, brand, conv, in.ProviderMessageID, in.Body)
+	tag, err := tx.Exec(ctx, `insert into messages (id, tenant_id, brand_id, conversation_id, provider_message_id, to_number, body)
+		values ($1, $2, $3, $4, $5, $6, $7) on conflict (provider_message_id) do nothing`,
+		msg, tenant, brand, conv, in.ProviderMessageID, in.To, in.Body)
 	if err != nil || tag.RowsAffected() == 0 {
 		return err
 	}
