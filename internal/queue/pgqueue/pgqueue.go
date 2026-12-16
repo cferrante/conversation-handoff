@@ -62,8 +62,19 @@ func (q *Queue) Done(ctx context.Context, job queue.Job) error {
 	return q.ifHeld(ctx, job, "update jobs set status = 'done', lease_until = null where id = $1 and attempts = $2 and status = 'pending'")
 }
 
-func (q *Queue) Release(ctx context.Context, job queue.Job) error {
-	return q.ifHeld(ctx, job, "update jobs set lease_until = null where id = $1 and attempts = $2 and status = 'pending'")
+// Release keeps the job back by setting its lease to end after the delay; with none, the
+// lease is cleared and the job can be claimed at once.
+func (q *Queue) Release(ctx context.Context, job queue.Job, after time.Duration) error {
+	tag, err := q.DB.Exec(ctx, `update jobs
+		set lease_until = case when $3::interval > interval '0' then now() + $3::interval end
+		where id = $1 and attempts = $2 and status = 'pending'`, job.ID, job.Attempt, after)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return queue.ErrLeaseLost
+	}
+	return nil
 }
 
 func (q *Queue) ifHeld(ctx context.Context, job queue.Job, sql string) error {

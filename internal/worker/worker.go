@@ -27,6 +27,9 @@ type Worker struct {
 	Queue  queue.Queue
 	Handle func(ctx context.Context, job queue.Job) error
 	Lease  time.Duration
+	// ReleaseDelay is how long a job whose conversation another worker holds is kept back
+	// before it can be claimed again, so other conversations' jobs are claimed meanwhile.
+	ReleaseDelay time.Duration
 }
 
 // LockKey is the 64-bit advisory lock key for a conversation's 128-bit id. Two
@@ -60,7 +63,7 @@ func (w *Worker) RunOnce(ctx context.Context) (worked bool, err error) {
 		return true, err
 	}
 	if !locked {
-		if err := w.Queue.Release(ctx, job); err != nil && !errors.Is(err, queue.ErrLeaseLost) {
+		if err := w.Queue.Release(ctx, job, w.ReleaseDelay); err != nil && !errors.Is(err, queue.ErrLeaseLost) {
 			return true, err
 		}
 		return true, nil

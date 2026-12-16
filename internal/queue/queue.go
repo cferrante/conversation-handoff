@@ -31,6 +31,7 @@ type Queue interface {
 	Claim(ctx context.Context, lease time.Duration) (job Job, ok bool, err error)
 	// Done marks a claimed job finished.
 	Done(ctx context.Context, job Job) error
-	// Release hands a claimed job back unfinished, so it can be claimed again at once.
-	Release(ctx context.Context, job Job) error
+	// Release hands a claimed job back unfinished. It can't be claimed again until after has
+	// passed; with no delay, it can be claimed again at once.
+	Release(ctx context.Context, job Job, after time.Duration) error
 }

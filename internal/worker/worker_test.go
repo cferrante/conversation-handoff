@@ -242,3 +242,69 @@ func TestAFailedHandlerFreesTheConversation(t *testing.T) {
 		t.Fatalf("%d jobs pending; want the failed job left for a retry", n)
 	}
 }
+
+// A job whose lease ran out while its handler still runs doesn't hold up other
+// conversations: a worker that finds its conversation locked releases it for a while, and
+// claims other jobs meanwhile.
+func TestASlowConversationDoesNotHoldUpTheOthers(t *testing.T) {
+	f := newFixture(t)
+	slow, quick := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
+	f.queueMessage(t, slow)
+	f.queueMessage(t, quick)
+	var quickJob struct{ id, msg uuid.UUID }
+	if err := f.db.QueryRow(context.Background(), "delete from jobs where conversation_id = $1 returning id, message_id",
+		quick).Scan(&quickJob.id, &quickJob.msg); err != nil {
+		t.Fatal(err)
+	}
+
+	start := time.Now()
+	slowDone := make(chan struct{})
+	var quickAt atomic.Int64
+	var slowRuns atomic.Int32
+	handle := func(ctx context.Context, j queue.Job) error {
+		if j.ConversationID == slow {
+			if slowRuns.Add(1) == 1 {
+				time.Sleep(1500 * time.Millisecond) // far past its 100ms lease
+				close(slowDone)
+			}
+			return nil
+		}
+		quickAt.Store(int64(time.Since(start)))
+		return nil
+	}
+	q := &pgqueue.Queue{DB: f.db}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	var wg sync.WaitGroup
+	for range 2 {
+		w := &worker.Worker{DB: f.db, Queue: q, Handle: handle, Lease: 100 * time.Millisecond, ReleaseDelay: time.Second}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for ctx.Err() == nil {
+				if worked, _ := w.RunOnce(ctx); !worked {
+					time.Sleep(5 * time.Millisecond)
+				}
+			}
+		}()
+	}
+	time.Sleep(300 * time.Millisecond) // the slow job's lease has run out
+	f.exec(t, `insert into jobs (id, tenant_id, brand_id, conversation_id, message_id) values ($1, $2, $3, $4, $5)`,
+		quickJob.id, f.tenant, f.brand, quick, quickJob.msg)
+	<-slowDone
+	handledAt := time.Duration(quickAt.Load())
+	cancel()
+	wg.Wait()
+
+	if handledAt == 0 {
+		t.Fatal("the other conversation's job wasn't handled while the slow one ran")
+	}
+	var attempts int
+	if err := f.db.QueryRow(context.Background(), "select attempts from jobs where conversation_id = $1", slow).Scan(&attempts); err != nil {
+		t.Fatal(err)
+	}
+	if attempts > 5 {
+		t.Errorf("the slow job was claimed %d times in about 1.5s; want a few, not a loop", attempts)
+	}
+	t.Logf("other conversation handled at %v; slow job claimed %d times", handledAt, attempts)
+}

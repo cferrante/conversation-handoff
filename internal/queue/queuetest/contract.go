@@ -87,13 +87,25 @@ func Run(t *testing.T, newHarness func(t *testing.T) Harness) {
 		mustBeEmpty(t, h.Queue, "its only job is done, even though its lease has run out")
 	})
 
-	t.Run("a released job can be claimed again at once", func(t *testing.T) {
+	t.Run("a job released with no delay can be claimed again at once", func(t *testing.T) {
 		h := newHarness(t)
 		id := h.Enqueue(t, key())
 		j := mustClaim(t, h.Queue, long, id)
-		if err := h.Queue.Release(ctx, j); err != nil {
+		if err := h.Queue.Release(ctx, j, 0); err != nil {
 			t.Fatalf("Release: %v", err)
 		}
+		mustClaim(t, h.Queue, long, id)
+	})
+
+	t.Run("a job released with a delay comes back only after it", func(t *testing.T) {
+		h := newHarness(t)
+		id := h.Enqueue(t, key())
+		j := mustClaim(t, h.Queue, long, id)
+		if err := h.Queue.Release(ctx, j, 300*time.Millisecond); err != nil {
+			t.Fatalf("Release: %v", err)
+		}
+		mustBeEmpty(t, h.Queue, "its only job was released for 300ms")
+		time.Sleep(400 * time.Millisecond)
 		mustClaim(t, h.Queue, long, id)
 	})
 
@@ -125,7 +137,7 @@ func Run(t *testing.T, newHarness func(t *testing.T) Harness) {
 		if err := h.Queue.Done(ctx, stale); !errors.Is(err, queue.ErrLeaseLost) {
 			t.Fatalf("Done with the stale claim: got %v, want ErrLeaseLost", err)
 		}
-		if err := h.Queue.Release(ctx, stale); !errors.Is(err, queue.ErrLeaseLost) {
+		if err := h.Queue.Release(ctx, stale, 0); !errors.Is(err, queue.ErrLeaseLost) {
 			t.Fatalf("Release with the stale claim: got %v, want ErrLeaseLost", err)
 		}
 		if err := h.Queue.Done(ctx, current); err != nil {

@@ -22,6 +22,11 @@ import (
 // Lease is how long a worker holds a job before another worker may claim it.
 const Lease = 30 * time.Second
 
+// ReleaseDelay keeps back a job whose conversation another worker still holds, so other
+// conversations' jobs are claimed meanwhile. One second is a starting value, short against
+// the lease; the two are tuned together once real handler times exist (decision 006).
+const ReleaseDelay = time.Second
+
 // API serves POST /webhook: the signature check, then the save.
 func API(db *pgxpool.Pool, secret []byte) http.Handler {
 	mux := http.NewServeMux()
@@ -37,7 +42,7 @@ func Worker(db *pgxpool.Pool, providerURL string) *worker.Worker {
 		AI:     ai.Stub{},
 		Sender: &sender.Sender{DB: db, Provider: &provider.HTTPClient{BaseURL: providerURL}},
 	}
-	return &worker.Worker{DB: db, Queue: &pgqueue.Queue{DB: db}, Handle: h.Handle, Lease: Lease}
+	return &worker.Worker{DB: db, Queue: &pgqueue.Queue{DB: db}, Handle: h.Handle, Lease: Lease, ReleaseDelay: ReleaseDelay}
 }
 
 // Serve listens on 127.0.0.1:port until ctx ends, then shuts down within five seconds.
