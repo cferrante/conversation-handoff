@@ -2,7 +2,7 @@
 
 ## Status
 
-Approved
+Done
 
 Once Approved, a change adds a line here: "Amended YYYY-MM-DD: what changed, and why".
 

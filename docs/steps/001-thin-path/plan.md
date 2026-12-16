@@ -1,6 +1,6 @@
 # Step 001: thin path, plan
 
-Milestone: M1 · Step: 001 · Status: In progress
+Milestone: M1 · Step: 001 · Status: Done
 
 Spec: [spec.md](spec.md). Each Work row is one logical change, cited by its ID in commits,
 deviations and review findings; every acceptance criterion has a row and a test. A status of
@@ -59,7 +59,7 @@ done, and numbers never change.
 | 001.10 | Sender with the opt-out and state re-check, keyed by the inbound id; the provider's confirmation recorded (migration 0003), so a confirmed send isn't repeated; the provider client and the fake provider | A reply is sent to an opted-out number, after a handoff, or twice on redelivery | Criteria 2 (one reply), 5 and 6 pass, including replies in flight | ✅ |
 | 001.11 | End-to-end test: the fake provider posts a duplicate, a question, then `agent`; the parts wired as the programs will run them | Exactly one AI reply and nothing after `agent` | It passes, and fails when the guards against an AI reply after a handoff are removed; each guard alone is caught by its own row's tests (001.9, 001.10) | ✅ |
 | 001.12 | `make run` and the README's "try it yourself" section; the programs it starts (API, worker, fake provider) and the sample conversation it plays; the API and provider addresses as settings | Run with Postgres stopped or Go missing: it must exit non-zero and name the fix | Criterion 8 passes from a fresh clone; the README's sample output is copied from that run | ✅ |
-| 001.13 | Close the step: review, findings recorded, README status and roadmap updated | None: documents only | Every finding has an outcome; `make verify` passes | Not started |
+| 001.13 | Close the step: review, findings recorded, README status and roadmap updated | None: documents only | Every finding has an outcome; `make verify` passes | ✅ |
 
 ## Evidence
 
@@ -167,6 +167,6 @@ Each finding is reproduced first. Outcomes read "Fixed in `commit`: …", "Skipp
 | 4 | The decisions page says the advisory lock keeps a conversation's messages in order; the queue's claim does, and the lock prevents overlap | Fixed in `03bb170`: the Worker's part and decision 003's Why row say the lock keeps two workers from overlapping and the claim keeps the order |
 | 5 | Decision 001 says Go installs with apt and that a Postgres driver is the only planned module | Fixed in `03bb170`: its Install row names `make setup` and the pinned Go; its modules row names the UUID library too |
 | 6 | Each retry of a reply recorded but not confirmed asks the AI again | Fixed in `df5e6ad`: a reply already recorded for the message is passed to the sender as it is, without asking the AI. Failed first: "AI asked 2 times; want once, before the reply was recorded" |
-| 7 | The Invariants table in `AGENTS.md` is empty, and no rules exist yet for Go or for migrations | Fixed: eight invariants, each with the tests that check it; `.claude/rules/go.md` and `.claude/rules/migrations.md`, listed in `AGENTS.md` |
+| 7 | The Invariants table in `AGENTS.md` is empty, and no rules exist yet for Go or for migrations | Fixed in `7ea949c`: eight invariants, each with the tests that check it; `.claude/rules/go.md` and `.claude/rules/migrations.md`, listed in `AGENTS.md` |
 | 8 | The diagram shows the AI calling the sender, and no writes from the worker or the sender to Postgres | Fixed in `03bb170`: the worker passes the AI's reply to the sender; the worker and the sender each read and write Postgres; the parts table says what each writes |
-| 9 | The provider client had no tests of its own: only the fake provider's tests happened to use it, and the sender treats a nil from `Send` as a confirmed send. Found by a manual run of the README's steps, not by the branch review | Fixed: its own tests check that any answer but 2xx is an error carrying the provider's reason, and that the idempotency key goes out in its header. Each caught a break: no status check ("answer 400: Send returned nil"), no reason in the error, no idempotency header |
+| 9 | The provider client had no tests of its own: only the fake provider's tests happened to use it, and the sender treats a nil from `Send` as a confirmed send. Found by a manual run of the README's steps, not by the branch review | Fixed in `7ea949c`: its own tests check that any answer but 2xx is an error carrying the provider's reason, and that the idempotency key goes out in its header. Each caught a break: no status check ("answer 400: Send returned nil"), no reason in the error, no idempotency header |

@@ -4,9 +4,11 @@ Two-way customer messaging where an AI agent answers first and hands the convers
 
 ## Status
 
-- **Built:** nothing usable yet.
-- **In progress:** [step 001, thin path](docs/steps/001-thin-path/): one inbound text to one
-  reply, with no lost message, no duplicate reply and no AI reply after a handoff.
+- **Built:** [step 001, thin path](docs/steps/001-thin-path/): one inbound text to one
+  reply, with no lost message, no duplicate reply and no AI reply after a handoff, behind a
+  signed webhook, with opt-outs and a handoff to a person. The SMS provider is a local fake
+  and the AI a stub; `make run` plays a sample conversation.
+- **In progress:** nothing yet; the next milestone is still to be set.
 - **Planned:** the milestones in [docs/roadmap.md](docs/roadmap.md).
 
 ## Getting started
