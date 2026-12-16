@@ -16,7 +16,7 @@ instead of locking the conversation row with `SELECT ... FOR UPDATE`.
 
 | Driver | What it means for this decision |
 |---|---|
-| Order within a conversation | Only one worker handles a conversation at a time, so its messages are processed in arrival order even with several workers |
+| One worker per conversation | Only one worker handles a conversation at a time, even when a lease runs out while its handler still runs. The order of its messages comes from the queue's claim, which hands out a conversation's next job only after its earlier one is done ([004](004-queue-interface-claim-done-release.md)); the lock keeps two workers from overlapping |
 | No long transactions | Handling a job includes a slow call to the AI; a row lock would hold a transaction open for that whole call, keeping old row versions alive and holding a connection idle in a transaction |
 | A lease can expire while its worker still runs | A second worker that claims the same job can't take the lock while the first worker's connection holds it, so the two never handle the conversation at once |
 | Never wait | `pg_try_advisory_lock` returns at once; a worker that can't take the lock moves on to other conversations instead of blocking |

@@ -13,9 +13,10 @@ flowchart TB
     phone["Phone"] -.-> prov["1 SMS provider"]
     prov --> api["2 Webhook API"]
     api --> db[("3 Postgres")]
-    db --> worker["4 Worker"]
+    db <--> worker["4 Worker"]
     worker --> ai["5 AI"]
-    ai --> send["6 Sender"]
+    worker --> send["6 Sender"]
+    send <--> db
     send --> prov
     classDef outside stroke-dasharray: 5 5
     class phone,prov outside
@@ -28,9 +29,9 @@ Each number matches a box in the diagram.
 | 1 | SMS provider | • outside the system; a local fake for now<br>• signs and posts each inbound text to the webhook<br>• sends the replies it is given |
 | 2 | Webhook API | • checks the signature<br>• saves the message and its job in one transaction, and records an opt-out in it ([005](decisions/005-record-opt-outs-when-the-message-is-saved.md))<br>• answers "OK" only after the commit<br>• drops a repeated provider message id |
 | 3 | Postgres | • messages, conversations and opt-outs<br>• the jobs table, which is the queue ([002](decisions/002-postgres-as-the-first-queue.md)) |
-| 4 | Worker | • claims a job with a lease<br>• takes the conversation's advisory lock, so its messages stay in order ([003](decisions/003-advisory-locks-per-conversation.md))<br>• applies the STOP and handoff rules<br>• asks the AI only while the conversation is in state `ai` |
-| 5 | AI | • behind an interface; a stub for now |
-| 6 | Sender | • every reply leaves through it<br>• re-checks the opt-out list and the conversation state just before sending<br>• keys each reply by the inbound message id, so a redelivered job sends nothing new |
+| 4 | Worker | • claims a job with a lease<br>• takes the conversation's advisory lock, so no two workers handle it at once ([003](decisions/003-advisory-locks-per-conversation.md)); the queue's claim keeps its messages in order ([004](decisions/004-queue-interface-claim-done-release.md))<br>• applies the STOP and handoff rules, writing opt-outs and state changes to Postgres<br>• asks the AI only while the conversation is in state `ai`, and hands its reply to the sender |
+| 5 | AI | • behind an interface; a stub for now<br>• asked by the worker, which passes its reply to the sender |
+| 6 | Sender | • every reply leaves through it<br>• re-checks the opt-out list and the conversation state just before sending<br>• records each reply in Postgres before calling the provider, and the provider's confirmation after<br>• keys each reply by the inbound message id, so a redelivered job sends nothing new |
 
 ## Top ten
 

@@ -17,7 +17,7 @@ The webhook API, worker, sender and fake SMS provider are written in Go.
 | Few moving parts | Each service builds to one static binary; nothing to install beside it at run time |
 | Concurrency is the hard part | Two workers, leases and locks are tested in-process with goroutines and the race detector (`go test -race`) |
 | Run from a fresh clone | `make run` needs only the Go toolchain and Postgres; no interpreter, virtual environment or package manager step |
-| Small dependency surface | HTTP, HMAC signing, JSON and testing come from the standard library; the only planned module is a Postgres driver |
+| Small dependency surface | HTTP, HMAC signing, JSON and testing come from the standard library; the modules are a Postgres driver and a UUID library, for ids made in Go |
 | No ecosystem pull elsewhere | Nothing in this system needs a library only another language has; the AI is a stub behind an interface |
 
 ## Cost
@@ -25,7 +25,7 @@ The webhook API, worker, sender and fake SMS provider are written in Go.
 | Item | Cost |
 |---|---|
 | Money | $0: the Go toolchain is open source |
-| Install | Once per machine, `sudo apt install golang`; built and tested with Go 1.27.1 |
+| Install | `make setup` installs the pinned Go 1.27.1 once per clone, through mise |
 | People's time | None beyond writing the code; no second language to keep up |
 
 ## Options rejected
