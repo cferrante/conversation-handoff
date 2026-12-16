@@ -43,14 +43,16 @@ func (h *Handler) Handle(ctx context.Context, job queue.Job) error {
 		brand                     uuid.UUID
 		words                     []string
 		optedOut                  bool
+		recorded                  *string
 	)
 	err := h.DB.QueryRow(ctx, `
 		select m.body, m.to_number, c.customer_number, c.state, c.version, c.brand_id, b.handoff_words,
-		       exists (select 1 from opt_outs o where o.brand_id = c.brand_id and o.customer_number = c.customer_number)
+		       exists (select 1 from opt_outs o where o.brand_id = c.brand_id and o.customer_number = c.customer_number),
+		       (select r.body from outbound_messages r where r.reply_to = m.id)
 		from messages m
 		join conversations c on c.id = m.conversation_id
 		join brands b on b.id = c.brand_id
-		where m.id = $1`, job.MessageID).Scan(&body, &to, &customer, &state, &version, &brand, &words, &optedOut)
+		where m.id = $1`, job.MessageID).Scan(&body, &to, &customer, &state, &version, &brand, &words, &optedOut, &recorded)
 	if err != nil {
 		return fmt.Errorf("conversation: read message %v: %w", job.MessageID, err)
 	}
@@ -72,8 +74,13 @@ func (h *Handler) Handle(ctx context.Context, job queue.Job) error {
 	if state != "ai" || optedOut {
 		return nil
 	}
-	text, err := h.AI.Reply(ctx, ai.Request{Text: body})
-	if err != nil {
+	// A reply already recorded for this message is passed on as it is: the job is running
+	// again, after a failed send or a lease that ran out, and the AI isn't asked twice. The
+	// sender sends it only if the provider hasn't confirmed it.
+	var text string
+	if recorded != nil {
+		text = *recorded
+	} else if text, err = h.AI.Reply(ctx, ai.Request{Text: body}); err != nil {
 		return fmt.Errorf("conversation: AI reply: %w", err)
 	}
 	return h.Sender.Send(ctx, Reply{

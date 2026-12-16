@@ -166,3 +166,25 @@ func TestEachBrandsOwnHandoffWordsDecide(t *testing.T) {
 		t.Fatalf("after 'representative': state %q; want waiting", s)
 	}
 }
+
+// A job handled again after its reply was recorded, such as a retry after the provider
+// failed, or a second run after a lease ran out, doesn't ask the AI again: the recorded reply
+// goes to the sender, which sends it only if the provider hasn't confirmed it.
+func TestARecordedReplyIsPassedOnWithoutAskingTheAIAgain(t *testing.T) {
+	f := newFixture(t, nil)
+	msg := f.receive(firstNumber, "what are your hours?")
+	f.exec(`insert into outbound_messages (id, tenant_id, brand_id, conversation_id, reply_to, from_number, to_number, body)
+		values ($1, $2, $3, $4, $5, $6, $7, 'the recorded reply')`,
+		uuid.Must(uuid.NewV7()), f.tenant, f.brand, f.conv, msg, firstNumber, customer)
+
+	job := queue.Job{ID: uuid.Must(uuid.NewV7()), ConversationID: f.conv, MessageID: msg, Attempt: 2}
+	if err := f.handler.Handle(context.Background(), job); err != nil {
+		t.Fatalf("Handle again: %v", err)
+	}
+	if f.ai.calls != 1 {
+		t.Errorf("AI asked %d times; want once, before the reply was recorded", f.ai.calls)
+	}
+	if n := len(f.sender.sent); n != 2 || f.sender.sent[1].Body != "the recorded reply" {
+		t.Fatalf("sender got %+v; want the recorded reply passed on again", f.sender.sent)
+	}
+}

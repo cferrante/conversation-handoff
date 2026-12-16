@@ -159,11 +159,11 @@ Each finding is reproduced first. Outcomes read "Fixed in `commit`: …", "Skipp
 
 | # | Finding | Outcome |
 |---|---|---|
-| 1 | A `STOP` queued behind a question didn't stop that question's reply: the opt-out was recorded only when the `STOP`'s own job ran, so the sender's last check didn't see it (criterion 5) | Fixed: the webhook records an opt-out in the transaction that saves the message ([decision 005](../../decisions/005-record-opt-outs-when-the-message-is-saved.md), deviation 2). Failed first: "no opt-out recorded for the brand when the webhook answered"; "sent 1 message(s) to a customer who had texted STOP" |
+| 1 | A `STOP` queued behind a question didn't stop that question's reply: the opt-out was recorded only when the `STOP`'s own job ran, so the sender's last check didn't see it (criterion 5) | Fixed in `e1a2f91`: the webhook records an opt-out in the transaction that saves the message ([decision 005](../../decisions/005-record-opt-outs-when-the-message-is-saved.md), deviation 2). Failed first: "no opt-out recorded for the brand when the webhook answered"; "sent 1 message(s) to a customer who had texted STOP" |
 | 2 | A job whose lease ran out while its handler still ran was claimed and released by the other workers in a tight loop, stalling every other conversation, and was handled twice | Open: fix agreed |
 | 3 | Two webhook saves for one conversation didn't wait for each other, so a later message's job could commit, and be handled, before an earlier one's | Fixed in `eccbc25`: the save locks the conversation's row until it commits. Failed first: "saves committed SM-2 then SM-1". A first version of the test held a `for update` lock no real save takes, and passed before the fix; it was replaced |
 | 4 | The decisions page says the advisory lock keeps a conversation's messages in order; the queue's claim does, and the lock prevents overlap | Open: fix agreed |
 | 5 | Decision 001 says Go installs with apt and that a Postgres driver is the only planned module | Open: fix agreed |
-| 6 | Each retry of a reply recorded but not confirmed asks the AI again | Open: fix agreed |
+| 6 | Each retry of a reply recorded but not confirmed asks the AI again | Fixed: a reply already recorded for the message is passed to the sender as it is, without asking the AI. Failed first: "AI asked 2 times; want once, before the reply was recorded" |
 | 7 | The Invariants table in `AGENTS.md` is empty, and no rules exist yet for Go or for migrations | Open: fix agreed |
 | 8 | The diagram shows the AI calling the sender, and no writes from the worker or the sender to Postgres | Open: fix agreed |
