@@ -24,6 +24,8 @@ How work is done here: [CONTRIBUTING.md](CONTRIBUTING.md).
 - `docs/steps/`: a folder per step: its spec, approved before any code, and its
   plan with checks, deviations and review outcomes.
 - `docs/decisions/`: one record per decision, never renumbered.
+- `.claude/rules/`: rules for some files only: `go.md` for Go code, `migrations.md` for the
+  schema's migrations.
 
 ## Invariants
 
@@ -32,6 +34,14 @@ How work is done here: [CONTRIBUTING.md](CONTRIBUTING.md).
 
 | Rule | How it is checked |
 |---|---|
+| Every webhook carries a valid signature; with no secret set, every one is refused | `webhook`: `TestUnsignedOrMissignedRequestsAreRefused`, `TestNoSecretRefusesEverything` |
+| The webhook answers "OK" only after the message and its job are committed | `webhook`: `TestAFailedCommitAnswers5xxAndSavesNothing` |
+| A message is stored once per provider message id, and gets one job | `webhook`: `TestARepeatedMessageIsStoredOnce`, `TestCopiesArrivingAtOnceAreStoredOnce` |
+| A conversation's jobs are handled one at a time, in the order its messages were saved | `queue` contract suite; `worker`: `TestTwoWorkersKeepEachConversationInOrder`, `TestAnExpiredLeaseDoesNotLetASecondWorkerIn`; `webhook`: `TestASaveWaitsForAnEarlierUncommittedSaveOfTheSameConversation` |
+| An opt-out is recorded before the webhook answers; after it nothing is sent to that number from any of the brand's numbers | `webhook`: `TestAnOptOutIsRecordedBeforeTheWebhookAnswers`; `sender`: `TestNothingIsSentToAnOptedOutNumberFromAnyOfTheBrandsNumbers`; `app`: `TestAStopStopsTheReplyToAQuestionQueuedAheadOfIt` |
+| The AI never replies once a conversation is handed off | `sender`: `TestAReplyInFlightDuringAHandoffIsDropped`, `TestAReplyIsDroppedWheneverTheStateIsNotAI`; `app`: `TestADuplicateAQuestionThenAgentGetExactlyOneAIReply` |
+| Each inbound message gets at most one reply, and the AI is asked once for it | `sender`: `TestARedeliveredReplyIsNotSentAgain`, `TestAFailedProviderCallIsRetriedAndSentOnce`; `conversation`: `TestARecordedReplyIsPassedOnWithoutAskingTheAIAgain` |
+| The signing secret comes from the environment only, never a flag | `config`: `TestSecretComesFromTheEnvironmentOnly` |
 
 ## Gotchas
 
