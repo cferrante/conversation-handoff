@@ -10,6 +10,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/cferrante/conversation-handoff/internal/intent"
 )
 
 // Inbound is the message the provider posts.
@@ -84,6 +86,15 @@ func save(ctx context.Context, tx pgx.Tx, in Inbound) error {
 		msg, tenant, brand, conv, in.ProviderMessageID, in.To, in.Body)
 	if err != nil || tag.RowsAffected() == 0 {
 		return err
+	}
+	// An opt-out takes effect when it is received: recorded here, before the "OK", the
+	// sender's last check sees it for every reply not yet sent, including replies to
+	// messages queued ahead of it (decision 005). Handoffs stay in order, in the worker.
+	if intent.Classify(in.Body, nil) == intent.OptOut {
+		if _, err := tx.Exec(ctx, `insert into opt_outs (tenant_id, brand_id, customer_number)
+			values ($1, $2, $3) on conflict do nothing`, tenant, brand, in.From); err != nil {
+			return err
+		}
 	}
 	_, err = tx.Exec(ctx, `insert into jobs (id, tenant_id, brand_id, conversation_id, message_id)
 		values ($1, $2, $3, $4, $5)`, uuid.Must(uuid.NewV7()), tenant, brand, conv, msg)

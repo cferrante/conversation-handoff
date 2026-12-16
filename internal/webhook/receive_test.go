@@ -218,3 +218,27 @@ func TestASaveWaitsForAnEarlierUncommittedSaveOfTheSameConversation(t *testing.T
 		t.Fatalf("saves committed %s then %s; want SM-1, whose job is numbered first, then SM-2", a, b)
 	}
 }
+
+// An opt-out takes effect when it is received, so it is recorded before the provider hears
+// "OK", ahead of any job; an ordinary message records none.
+func TestAnOptOutIsRecordedBeforeTheWebhookAnswers(t *testing.T) {
+	db, h := setup(t)
+	if code := signedPost(t, h, inbound("SM-1", "What are your hours?")); code != http.StatusOK {
+		t.Fatalf("question: %d", code)
+	}
+	if n := count(t, db, "opt_outs"); n != 0 {
+		t.Fatalf("%d opt-outs after an ordinary message; want 0", n)
+	}
+	if code := signedPost(t, h, inbound("SM-2", " Stop. ")); code != http.StatusOK {
+		t.Fatalf("stop: %d", code)
+	}
+	var customer string
+	if err := db.QueryRow(context.Background(), `select o.customer_number from opt_outs o
+		join brand_numbers b on b.brand_id = o.brand_id and b.tenant_id = o.tenant_id
+		where b.number = $1`, brandNumber).Scan(&customer); err != nil {
+		t.Fatalf("no opt-out recorded for the brand when the webhook answered: %v", err)
+	}
+	if customer != "+15550100" {
+		t.Fatalf("opt-out recorded for %q; want +15550100", customer)
+	}
+}

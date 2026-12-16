@@ -87,6 +87,44 @@ func TestADuplicateAQuestionThenAgentGetExactlyOneAIReply(t *testing.T) {
 	}
 }
 
+// A STOP stops the replies already queued ahead of it: the customer asks a question and
+// then texts STOP before any worker runs. Nothing is sent.
+func TestAStopStopsTheReplyToAQuestionQueuedAheadOfIt(t *testing.T) {
+	ctx := context.Background()
+	db := testdb.Migrated(t)
+	tenant, brand := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
+	for _, q := range []struct {
+		sql  string
+		args []any
+	}{
+		{"insert into tenants (id, name) values ($1, 'a tenant')", []any{tenant}},
+		{"insert into brands (id, tenant_id, name) values ($1, $2, 'a brand')", []any{brand, tenant}},
+		{"insert into brand_numbers (number, tenant_id, brand_id) values ($1, $2, $3)", []any{brandNumber, tenant, brand}},
+	} {
+		if _, err := db.Exec(ctx, q.sql, q.args...); err != nil {
+			t.Fatalf("%s: %v", q.sql, err)
+		}
+	}
+	secret := []byte("a-test-secret")
+	fake := fakeprovider.New()
+	provider := httptest.NewServer(fake)
+	defer provider.Close()
+	api := httptest.NewServer(app.API(db, secret))
+	defer api.Close()
+	for _, m := range []webhook.Inbound{
+		{ProviderMessageID: "SM-1", From: customer, To: brandNumber, Body: "What are your hours?"},
+		{ProviderMessageID: "SM-2", From: customer, To: brandNumber, Body: "STOP"},
+	} {
+		if err := fakeprovider.Deliver(ctx, api.URL+"/webhook", secret, m); err != nil {
+			t.Fatalf("deliver %s: %v", m.ProviderMessageID, err)
+		}
+	}
+	drain(t, db, []*worker.Worker{app.Worker(db, provider.URL)})
+	if sent := fake.Sent(); len(sent) != 0 {
+		t.Fatalf("sent %d message(s) to a customer who had texted STOP: %+v", len(sent), sent)
+	}
+}
+
 // drain runs the workers until no job is pending, or fails after ten seconds.
 func drain(t *testing.T, db *pgxpool.Pool, workers []*worker.Worker) {
 	t.Helper()
