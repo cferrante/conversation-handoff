@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -175,5 +176,45 @@ func TestMalformedOrUnroutableMessagesAreRefused(t *testing.T) {
 	}
 	if m := count(t, db, "messages"); m != 0 {
 		t.Fatalf("messages %d after refused requests; want 0", m)
+	}
+}
+
+// Two saves for one conversation commit in the order their jobs are numbered, so the queue
+// never sees a later message's job while an earlier one is still uncommitted. A deferred
+// trigger holds the first save at its commit for half a second; a second save of the same
+// conversation, posted meanwhile, must not commit before it.
+func TestASaveWaitsForAnEarlierUncommittedSaveOfTheSameConversation(t *testing.T) {
+	ctx := context.Background()
+	db, h := setup(t)
+	if code := signedPost(t, h, inbound("SM-0", "hello")); code != http.StatusOK {
+		t.Fatalf("first message: %d", code)
+	}
+	for _, sql := range []string{
+		`create function slow_commit() returns trigger language plpgsql as
+		 $$ begin if new.body = 'slow' then perform pg_sleep(0.5); end if; return null; end $$`,
+		`create constraint trigger slow_commit after insert on messages
+		 deferrable initially deferred for each row execute function slow_commit()`,
+	} {
+		if _, err := db.Exec(ctx, sql); err != nil {
+			t.Fatalf("set up the slow commit: %v", err)
+		}
+	}
+
+	finished := make(chan string, 2)
+	var wg sync.WaitGroup
+	for i, m := range []struct{ id, text string }{{"SM-1", "slow"}, {"SM-2", "agent"}} {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			time.Sleep(time.Duration(i) * 100 * time.Millisecond) // SM-1 first, SM-2 while it commits
+			if code := signedPost(t, h, inbound(m.id, m.text)); code != http.StatusOK {
+				t.Errorf("%s: %d", m.id, code)
+			}
+			finished <- m.id
+		}()
+	}
+	wg.Wait()
+	if a, b := <-finished, <-finished; a != "SM-1" || b != "SM-2" {
+		t.Fatalf("saves committed %s then %s; want SM-1, whose job is numbered first, then SM-2", a, b)
 	}
 }

@@ -64,15 +64,16 @@ func save(ctx context.Context, tx pgx.Tx, in Inbound) error {
 		return err
 	}
 
-	// One conversation per brand and customer: made on the first message, found after.
-	if _, err := tx.Exec(ctx, `insert into conversations (id, tenant_id, brand_id, customer_number)
-		values ($1, $2, $3, $4) on conflict (brand_id, customer_number) do nothing`,
-		uuid.Must(uuid.NewV7()), tenant, brand, in.From); err != nil {
-		return err
-	}
+	// One conversation per brand and customer: made on the first message, found after. The
+	// no-op update locks its row until this save commits, so a second save of the same
+	// conversation waits: its job is numbered after this one's and commits after it, and the
+	// queue never sees a later job while an earlier one is uncommitted.
 	var conv uuid.UUID
-	if err := tx.QueryRow(ctx, "select id from conversations where brand_id = $1 and customer_number = $2",
-		brand, in.From).Scan(&conv); err != nil {
+	if err := tx.QueryRow(ctx, `insert into conversations (id, tenant_id, brand_id, customer_number)
+		values ($1, $2, $3, $4)
+		on conflict (brand_id, customer_number) do update set customer_number = excluded.customer_number
+		returning id`,
+		uuid.Must(uuid.NewV7()), tenant, brand, in.From).Scan(&conv); err != nil {
 		return err
 	}
 
