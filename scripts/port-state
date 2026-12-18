@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# port-state <port>: prints "in use" or "free" for a TCP port on 127.0.0.1, where the services
+# listen. When it can't tell, it prints nothing, says why on standard error and exits 2, so a
+# caller never takes "couldn't check" for "free".
+#
+# It connects through bash's own /dev/tcp, so it needs no command that Linux or macOS lacks.
+# Tests: port-state_test.sh.
+set -euo pipefail
+export LC_ALL=C # the reason a connection failed is read below, so keep it in English
+
+port=${1:-}
+cant_tell() {
+	echo "port-state: couldn't check port '$port': $1" >&2
+	exit 2
+}
+
+# Checked first because bash wraps a larger number to another port.
+[[ $port =~ ^[1-9][0-9]{0,4}$ ]] && [ "$port" -le 65535 ] ||
+	cant_tell "it is not a number from 1 to 65535"
+
+if reason=$( (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>&1); then
+	echo "in use"
+elif [[ $reason == *"Connection refused"* ]]; then
+	echo "free"
+else
+	cant_tell "$reason"
+fi

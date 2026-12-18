@@ -39,9 +39,10 @@ fi
 
 for setting in API_PORT FAKE_PROVIDER_PORT; do
 	port=${!setting}
-	if grep -qE ":$port\b" <<<"$(ss -ltn)"; then
+	state=$(scripts/port-state "$port") ||
+		die "couldn't check port $port, set by $setting (the reason is above); nothing was started"
+	[ "$state" = free ] ||
 		die "port $port is in use; choose another with $setting=<port> make run"
-	fi
 done
 
 work=$(mktemp -d)

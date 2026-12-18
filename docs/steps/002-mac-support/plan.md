@@ -41,7 +41,7 @@ How the step is built, part by part, before any row.
 | ID | Work | Test that must fail first | Done when | Status |
 |---|---|---|---|---|
 | 002.1 | The shared working files: `Makefile`; `CONTRIBUTING.md`; the pull request, decision and spec templates; `CHANGELOG.md` with a 0.1.0 section; the ADR sentence in `docs/decisions.md`; `mise.toml` and `mise.lock` for both systems, Go kept; the `mise lock` line in `AGENTS.md` | With a stand-in bash that reports version 3 first on the `PATH`, `make lint` runs instead of refusing | That `make lint` is refused with the fix named; every tool in `mise.lock` has both platforms (criterion 4, files); `make setup` and `make verify` pass on Linux | ✅ |
-| 002.2 | `scripts/port-state`, used in `scripts/run` and in both places in `scripts/run_test.sh` | A listening port reads as in use, a closed one as free, and 99999 and `abc` as "couldn't check"; `make run` with a port in use, and with one that can't be checked, starts nothing | Criteria 1 and 2 pass on Linux, and no script uses `ss` | Not started |
+| 002.2 | `scripts/port-state`, used in `scripts/run` and in both places in `scripts/run_test.sh` | A listening port reads as in use, a closed one as free, and 99999 and `abc` as "couldn't check"; `make run` with a port in use, and with one that can't be checked, starts nothing | Criteria 1 and 2 pass on Linux, and no script uses `ss` | ✅ |
 | 002.3 | Hints for the system `make run` is on | With a stand-in `uname`, Postgres not installed, not running, and with no role for the account running it: the Mac's hints name Homebrew's commands and never `apt`, `service` or the `postgres` user; Linux's are as today | Criterion 3 passes for both systems | Not started |
 | 002.4 | The Mac check, `.github/workflows/mac.yml` | In the private copy: the old `make` and bash are refused on the runner; a pull request with only a document change doesn't start it, then a GNU-only flag pushed to the same one makes it fail | Criteria 4 to 8 pass in the private copy, with 1 to 3 repeated on the Mac by `make verify`; then the check is green on this step's own pull request; the Mac job's time is recorded; about an hour's work at most, or the scope is decided again | Not started |
 | 002.5 | The README's setup for both systems, and the Mac line in `CHANGELOG.md` under Unreleased | None: documents only. Each Mac command is compared with the ones `mac.yml` ran | The README gains at most 10 lines for the Mac and `AGENTS.md` none; the Linux commands are unchanged | Not started |
@@ -62,6 +62,17 @@ problem was found goes in the commit body, not here.
 | 002.1 | Passes | `make setup` and `make verify` on Linux: "verify: all checks passed" |
 | 002.1 | Break: an unquoted variable in a script | The rewritten `make lint` exits 2, naming SC2086 |
 | 002.1 | Break: a shell test that fails | The rewritten `make test-shell` exits 2 with "FAIL scripts/zz_test.sh" |
+| 002.2 | Failed first | Against a stand-in that always answered `free`: "a listening port: port '59813' gave \"free\"", and the same for 99999, 65536, 0, -1, `abc`, an empty value and two numbers |
+| 002.2 | Failed first | `make run` with port 99999: "it went on to build or start services" |
+| 002.2 | Measured | Before the change, with no `ss` on the `PATH`, a port in use passed as free |
+| 002.2 | Passed first time | `make run` with a port in use: `ss` was there to see it. Its break is below |
+| 002.2 | Passes | `scripts/port-state_test.sh` and `scripts/run_test.sh`; no script uses `ss` |
+| 002.2 | Break: any failed connection reads as free | "a check that can't connect: port '53365' gave \"free\"" |
+| 002.2 | Break: no upper limit on the number | "not a port: port '99999' gave \"free\"" |
+| 002.2 | Break: always in use | "the same port, closed: port '37059' gave \"in use\"" |
+| 002.2 | Break: `scripts/run` ignores a port in use | "port in use: it went on to build or start services" |
+| 002.2 | Break: `scripts/run` takes a failed check as free | "port not checked: it went on to build or start services" |
+| 002.2 | Break: services not stopped at the end | "full run: port 21864 isn't free after the run" |
 
 ## Deviations
 

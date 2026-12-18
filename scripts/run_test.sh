@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
-# Tests for scripts/run (make run), criterion 8 of step 001: it names a missing prerequisite
-# and its fix, and with everything in place it plays the sample conversation.
+# Tests for scripts/run (make run). Criterion 8 of step 001: it names a missing prerequisite
+# and its fix, and with everything in place it plays the sample conversation. Criteria 1 and 2
+# of step 002: it starts nothing when a port is in use or can't be checked.
 set -u
 cd "$(dirname "$0")/.." || exit 1
 fails=0
 out=$(mktemp)
-trap 'rm -f "$out"' EXIT
+listening=$(mktemp)
+listener=""
+trap '[ -z "$listener" ] || kill "$listener" 2>/dev/null; rm -f "$out" "$listening"' EXIT
 
 fail() {
 	echo "FAIL $1"
@@ -17,15 +20,20 @@ expect() { # name, pattern: the last run's output must contain pattern
 	grep -qF -- "$2" "$out" || fail "$1: output lacks: $2"
 }
 
-# A free TCP port on 127.0.0.1, so the test never collides with a running service.
+expect_not_started() { # name: the last run must have stopped before building or starting
+	! grep -qE 'building|starting' "$out" || fail "$1: it went on to build or start services"
+}
+
+# A free TCP port on 127.0.0.1, so the test never collides with a running service. The range is
+# below the ports Linux and macOS give to outgoing connections.
 free_port() {
 	local p
 	for _ in $(seq 50); do
-		p=$((20000 + RANDOM % 20000))
-		ss -ltn | grep -q ":$p\b" || {
+		p=$((20000 + RANDOM % 10000))
+		if [ "$(scripts/port-state "$p")" = free ]; then
 			echo "$p"
 			return
-		}
+		fi
 	done
 	return 1
 }
@@ -62,12 +70,43 @@ if DATABASE_URL="dbname=$db" API_PORT="$api_port" FAKE_PROVIDER_PORT="$provider_
 	expect "full run" "the AI's reply, sent once"
 	expect "full run" "the conversation is now waiting"
 	expect "full run" 'The provider sent 1 message in all, and nothing after "agent".'
-	if ss -ltn | grep -qE ":($api_port|$provider_port)\b"; then
-		fail "full run: a service is still listening after the run"
-	fi
+	for port in "$api_port" "$provider_port"; do
+		[ "$(scripts/port-state "$port")" = free ] ||
+			fail "full run: port $port isn't free after the run"
+	done
 else
 	fail "full run: exited non-zero"
 fi
+
+# 4. A port in use, for each service: it stops and names the port and its setting.
+perl -MIO::Socket::INET -e '$| = 1;
+	$s = IO::Socket::INET->new(LocalAddr => "127.0.0.1", LocalPort => 0, Listen => 5) or die;
+	print $s->sockport, "\n"; sleep 120' >"$listening" &
+listener=$!
+for _ in $(seq 100); do
+	[ -s "$listening" ] && break
+	sleep 0.1
+done
+busy=$(cat "$listening")
+[ -n "$busy" ] || fail "port in use: the test's listener did not start"
+for setting in API_PORT FAKE_PROVIDER_PORT; do
+	if env DATABASE_URL="dbname=$db" API_PORT="$api_port" FAKE_PROVIDER_PORT="$provider_port" \
+		"$setting=$busy" scripts/run >"$out" 2>&1; then
+		fail "port in use: exited 0"
+	fi
+	expect "port in use" "port $busy is in use; choose another with $setting=<port> make run"
+	expect_not_started "port in use"
+done
+
+# 5. A port that can't be checked, for each service: it stops and never takes it as free.
+for setting in API_PORT FAKE_PROVIDER_PORT; do
+	if env DATABASE_URL="dbname=$db" API_PORT="$api_port" FAKE_PROVIDER_PORT="$provider_port" \
+		"$setting=99999" scripts/run >"$out" 2>&1; then
+		fail "port not checked: exited 0"
+	fi
+	expect "port not checked" "couldn't check port 99999, set by $setting"
+	expect_not_started "port not checked"
+done
 dropdb --force "$db" || echo "warning: could not drop test database $db"
 
 if [ "$fails" -ne 0 ]; then
