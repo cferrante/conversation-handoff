@@ -45,7 +45,7 @@ How the step is built, part by part, before any row.
 | 002.3 | Hints for the system `make run` is on | With a stand-in `uname`, Postgres not installed, not running, and with no role for the account running it: the Mac's hints name Homebrew's commands and never `apt`, `service` or the `postgres` user; Linux's are as today | Criterion 3 passes for both systems | ✅ |
 | 002.4 | The Mac check, `.github/workflows/mac.yml` | In the private copy: the old `make` and bash are refused on the runner; a pull request with only a document change doesn't start it, then a GNU-only flag pushed to the same one makes it fail | Criteria 4 to 8 pass in the private copy, with 1 to 3 repeated on the Mac by `make verify`; then the check is green on this step's own pull request; the Mac job's time is recorded; about an hour's work at most, or the scope is decided again | In progress |
 | 002.5 | The README's setup for both systems, and the Mac line in `CHANGELOG.md` under Unreleased | None: documents only. Each Mac command is compared with the ones `mac.yml` ran | The README gains at most 10 lines for the Mac and `AGENTS.md` none; the Linux commands are unchanged | ✅ |
-| 002.6 | Close the step: review in a fresh context, findings recorded, README status and roadmap updated | None: documents only | Every finding has an outcome; `make verify` and the Mac check pass | Not started |
+| 002.6 | Close the step: review in a fresh context, findings recorded, README status and roadmap updated | None: documents only | Every finding has an outcome; `make verify` and the Mac check pass | In progress |
 
 ## Evidence
 
@@ -84,9 +84,15 @@ problem was found goes in the commit body, not here.
 | 002.4 | Passes | `make run` on the Mac ends as on Linux: "The provider sent 1 message in all, and nothing after \"agent\"." |
 | 002.4 | Passes | A pull request changing only `README.md` and `docs/roadmap.md`: the Linux check ran, the Mac check didn't start |
 | 002.4 | Break: `stat -c`, which only GNU tools have, in `scripts/run` | The Mac check failed at `make verify`, "full run: exited non-zero"; the Linux check passed on the same commit |
-| 002.4 | Measured | The Mac job took 59 s; the Linux job on the same commit, 1 min 32 s |
+| 002.4 | Measured | 2026-12-18, in the private copy: three of the six Mac runs used, two that passed, in 59 s and 57 s, and the one broken on purpose. The Linux job took 1 min 32 s beside the first |
 | 002.5 | Passes | The README's two `brew` commands, and its `PATH` folders in their order, are the ones `mac.yml` ran |
-| 002.5 | Measured | The README gains 8 lines and `AGENTS.md` none; the two Linux commands are unchanged |
+| 002.5 | Measured | The README gains 9 lines for the Mac and `AGENTS.md` none; the two Linux commands are unchanged |
+| 002.6 | Failed first | Finding 1: "a stuck listener: still waiting after 8 seconds" |
+| 002.6 | Failed first | Finding 4: "same port twice: it went on to build or start services" |
+| 002.6 | Failed first | Findings 2 and 3: "a script lint can't read: make lint should fail"; "a folder test-shell can't search: make test-shell should fail" |
+| 002.6 | Break: each refusal of an old tool deleted from the `Makefile` | Finding 6: "an old make: make .FEATURES= lint should fail"; "an old bash: make lint should fail" |
+| 002.6 | Break: the Mac's hint for a missing tool swapped for `apt` | "no jq on Darwin: make setup should fail with \"jq is missing; install it: brew install jq\"" |
+| 002.6 | Passes | The fixes for findings 1, 2, 3, 4 and 6 together, in the private copy: the Mac and the Linux checks |
 
 ## Deviations
 
@@ -100,3 +106,10 @@ Each finding is reproduced first. Outcomes read "Fixed in `commit`: …", "Skipp
 
 | # | Finding | Outcome |
 |---|---|---|
+| 1 | The port check has no time limit: when a program is stuck with a full queue, `make run` hangs | Fixed in `b48b087`: it gives up after three seconds and says it couldn't check |
+| 2 | `make lint` passes when it can't read a script | Fixed in `771352f`: it fails and names the script |
+| 3 | `make test-shell` passes when it can't search a folder | Fixed in `771352f`: a failed search stops it |
+| 4 | One port given to both services passes the check, then fails with a 404 from the wrong one | Fixed in `ab920d0`: it stops before building and names both settings |
+| 5 | No document outside this step says the Mac check exists, what skips it, or that a red one stops a merge | Fixed in the commit that adds this table: the README says so under "Check everything" |
+| 6 | The refusals of an old `make` and bash are tested only by the Mac check, and the Mac's hint for a missing tool nowhere | Fixed in `771352f`: `scripts/makefile_test.sh` tests them in `make verify` on either system |
+| 7 | The evidence for criteria 7 and 8 gives no date and no count of runs | Fixed in the commit that adds this table: both are in 002.4's Measured line |

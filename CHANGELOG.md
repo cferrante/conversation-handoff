@@ -21,7 +21,7 @@ notice (refactors, tests, notes) stays out; the git log has it.
 
 ### Fixed
 
-- **Trying it:** `make run` stops when it can't check a port, instead of taking the port as free (#2)
+- **Trying it:** `make run` stops when it can't check a port, instead of taking the port as free, and when both services are given the same port (#2)
 
 ## [0.1.0] - 2026-12-15
 

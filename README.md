@@ -88,7 +88,8 @@ command that fixes it.
 make verify
 ```
 
-It ends with `verify: all checks passed`.
+It ends with `verify: all checks passed`. A pull request runs it on Linux, and on a Mac unless
+only documents changed; both must pass before a merge.
 
 ### More
 
