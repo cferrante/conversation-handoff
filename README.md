@@ -8,9 +8,10 @@ Two-way customer messaging where an AI agent answers first and hands the convers
   reply, with no lost message, no duplicate reply and no AI reply after a handoff, behind a
   signed webhook, with opt-outs and a handoff to a person. The SMS provider is a local fake
   and the AI a stub; `make run` plays a sample conversation.
-- **In progress:** [step 002, Mac support](docs/steps/002-mac-support/): the same setup and
-  checks on an Apple-chip Mac.
-- **Planned:** the milestones in [docs/roadmap.md](docs/roadmap.md).
+- **Built:** [step 002, Mac support](docs/steps/002-mac-support/): the same setup and checks on
+  an Apple-chip Mac.
+- **In progress:** nothing yet; step 003 is next.
+- **Planned:** the next steps and milestones in [docs/roadmap.md](docs/roadmap.md).
 
 ## Getting started
 

@@ -18,7 +18,7 @@ something, the spec approved before any code. This page and the step folders mus
 | Step | Milestone | Title | Status |
 |---|---|---|---|
 | 001 | M1 | [Thin path](steps/001-thin-path/) | Done |
-| 002 | M2 | [Mac support](steps/002-mac-support/) | In progress |
+| 002 | M2 | [Mac support](steps/002-mac-support/) | Done |
 
 ## Next
 
