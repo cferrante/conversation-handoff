@@ -10,7 +10,8 @@ _(required)_
 
 <!-- The step's folder, docs/steps/NNN-short-title/, and the plan rows (NNN.N) this covers.
 A short list of how each file changed, and the decisions made, linking their records in
-docs/decisions/. -->
+docs/decisions/. For a change someone running the system would notice, its line in
+CHANGELOG.md, under Unreleased. -->
 
 ## Which issue(s) this PR fixes
 

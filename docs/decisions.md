@@ -1,7 +1,8 @@
 # Decisions
 
 The parts of the system, the ten decisions that shape it most, and every decision record.
-Each choice between real options has its own record in [decisions/](decisions/), written from
+Each choice between real options has its own architecture decision record (ADR) in
+[decisions/](decisions/), written from
 [the template](decisions/000-template.md) with the spec of the step that needs it.
 
 ## Architecture

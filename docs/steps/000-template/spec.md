@@ -31,6 +31,18 @@ Commits, plan rows and review findings cite them by number ("criterion 3").
 |---|---|---|---|
 | 1 |  |  |  |
 
+## When it goes wrong
+
+Each case names what the person sees and the criterion that covers it.
+A message never claims more than the system knows. The cases below are a starting point:
+replace them with the ways this step can fail. Leave one out only if it can't happen here.
+
+| Case | What the person sees | Criterion |
+|---|---|---|
+| Input or a state the system can't make sense of |  |  |
+| Work that keeps failing: how many tries, then who finds out and where |  |  |
+| Work handed to a person: where they see it, act on it and hand it back |  |  |
+
 ## Constraints
 
 Limits the work must respect: resources, platforms, compatibility, cost.

@@ -2,17 +2,23 @@
 
 ## Getting started
 
-1. Install [mise](https://mise.jdx.dev) (`curl -fsSL https://mise.run | sh`), clone the
+1. On a Mac with an Apple chip, first `brew install make bash jq` and put them ahead of the
+   older ones macOS ships:
+   `export PATH="$(brew --prefix)/opt/make/libexec/gnubin:$(brew --prefix)/bin:$PATH"`. `make`
+   refuses to run with those.
+2. Install [mise](https://mise.jdx.dev) (`curl -fsSL https://mise.run | sh`), clone the
    repo, then run `make setup`. It installs the tools `mise.toml` pins, from the downloads and
    checksums in `mise.lock`; make's targets run those versions. To add or upgrade a tool,
-   change `mise.toml`, then run `mise lock --platform linux-x64` and commit both files.
-2. Run `make verify`. It should end with "verify: all checks passed".
+   change `mise.toml`, then run `mise lock --platform linux-x64,macos-arm64` and commit both
+   files.
+3. Run `make verify`. It should end with "verify: all checks passed".
 
 ## How a change is made
 
 1. **Spec, then plan.** [docs/roadmap.md](docs/roadmap.md) lists the milestones, every step
    and at most two next ones. A step starts as a folder in `docs/steps/`, copied from
-   `docs/steps/000-template/` and listed in the roadmap, whose `spec.md` (outcome, scope, acceptance criteria, constraints, decisions) is agreed before
+   `docs/steps/000-template/` and listed in the roadmap, whose `spec.md` (outcome, scope, acceptance criteria, what
+   happens when it goes wrong, constraints, decisions) is agreed before
    anything else, then its `plan.md`, which is shown before the first commit. Every plan has
    one shape: a header line (Milestone · Step · Status, the status matching the roadmap
    row); `## Approach` and `## Known pitfalls, handled up front`, tables of how each part is
@@ -51,8 +57,8 @@
    each one shows, run exactly as written first; they go in the pull request's `## Testing`
    section, not in committed files.
 7. **Close the step, then merge only green.** Before the merge, the step's roadmap row and
-   spec are set to Done, and its milestone too if it was the last step; the step's plan
-   isn't edited after. CI runs `make setup verify` on every pull request. In a clone with
+   spec are set to Done, and its milestone too if it was the last step, which also releases a
+   version ([Changelog](#changelog)); the step's plan isn't edited after. CI runs `make setup verify` on every pull request. In a clone with
    no remote there is no pull request: with `make verify` green on the step's branch, it
    reaches `main` by fast-forward, `git switch main && git merge --ff-only <branch>`. A
    fast-forward adds no commit, so every commit on `main` was checked on its branch: `main`
@@ -60,6 +66,17 @@
    first.
 
 Anything not done as planned is recorded as a deviation in the step it belongs to.
+
+## Changelog
+
+[CHANGELOG.md](CHANGELOG.md) is for someone running the system, so it holds only what they
+would notice, in their terms: one line an entry, with the pull request. Refactors, tests and
+notes stay out.
+
+- The pull request that makes a change adds its line under Unreleased.
+- Closing a milestone releases a version: in the closing commit, the Unreleased entries move
+  to a new section, `## [X.Y.Z] - YYYY-MM-DD`; once merged, that commit is tagged `vX.Y.Z`.
+  Every version tag has a section.
 
 ## Files that gate a merge
 
@@ -76,9 +93,12 @@ then.
 [docs/decisions.md](docs/decisions.md) is the front page: the architecture diagram, the ten
 decisions a new reader most needs, and an appendix linking every record.
 
-- A choice between real options gets a record in `docs/decisions/` (from
-  `000-template.md`), and a row in the appendix. Costs are measured or quoted from a dated
+- A choice between real options gets an architecture decision record (ADR) in
+  `docs/decisions/` (from `000-template.md`), and a row in the appendix. Costs are measured or quoted from a dated
   source. A record that is replaced stays, marked "Superseded by NNN".
+- A decision that changes gets a new record. One changed only in part stays accepted, with a
+  dated note ("Updated YYYY-MM-DD: changed in part by NNN") linking the new record. Any other
+  dated note only adds facts, such as a later measurement.
 - A milestone or next step names only the outcome it must reach, never the tool. Its records
   are written with its spec, so their costs are current, and the spec links them.
 - A decision that adds a part or changes how data flows updates the diagram in the same commit.

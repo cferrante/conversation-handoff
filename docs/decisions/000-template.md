@@ -6,6 +6,11 @@ Date: YYYY-MM-DD
 
 Proposed | Accepted | Superseded by NNN
 
+## Context
+
+The situation that forces a choice, in one to three sentences: what the system needs and what
+stands in the way. It doesn't name the answer.
+
 ## Decision
 
 One sentence: what is chosen.

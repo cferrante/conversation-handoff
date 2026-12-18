@@ -40,7 +40,7 @@ How the step is built, part by part, before any row.
 
 | ID | Work | Test that must fail first | Done when | Status |
 |---|---|---|---|---|
-| 002.1 | The shared working files: `Makefile`; `CONTRIBUTING.md`; the pull request, decision and spec templates; `CHANGELOG.md` with a 0.1.0 section; the ADR sentence in `docs/decisions.md`; `mise.toml` and `mise.lock` for both systems, Go kept; the `mise lock` line in `AGENTS.md` | With a stand-in bash that reports version 3 first on the `PATH`, `make lint` runs instead of refusing | That `make lint` is refused with the fix named; every tool in `mise.lock` has both platforms (criterion 4, files); `make setup` and `make verify` pass on Linux | Not started |
+| 002.1 | The shared working files: `Makefile`; `CONTRIBUTING.md`; the pull request, decision and spec templates; `CHANGELOG.md` with a 0.1.0 section; the ADR sentence in `docs/decisions.md`; `mise.toml` and `mise.lock` for both systems, Go kept; the `mise lock` line in `AGENTS.md` | With a stand-in bash that reports version 3 first on the `PATH`, `make lint` runs instead of refusing | That `make lint` is refused with the fix named; every tool in `mise.lock` has both platforms (criterion 4, files); `make setup` and `make verify` pass on Linux | ✅ |
 | 002.2 | `scripts/port-state`, used in `scripts/run` and in both places in `scripts/run_test.sh` | A listening port reads as in use, a closed one as free, and 99999 and `abc` as "couldn't check"; `make run` with a port in use, and with one that can't be checked, starts nothing | Criteria 1 and 2 pass on Linux, and no script uses `ss` | Not started |
 | 002.3 | Hints for the system `make run` is on | With a stand-in `uname`, Postgres not installed, not running, and with no role for the account running it: the Mac's hints name Homebrew's commands and never `apt`, `service` or the `postgres` user; Linux's are as today | Criterion 3 passes for both systems | Not started |
 | 002.4 | The Mac check, `.github/workflows/mac.yml` | In the private copy: the old `make` and bash are refused on the runner; a pull request with only a document change doesn't start it, then a GNU-only flag pushed to the same one makes it fail | Criteria 4 to 8 pass in the private copy, with 1 to 3 repeated on the Mac by `make verify`; then the check is green on this step's own pull request; the Mac job's time is recorded; about an hour's work at most, or the scope is decided again | Not started |
@@ -55,6 +55,13 @@ problem was found goes in the commit body, not here.
 
 | ID | Check | Result |
 |---|---|---|
+| 002.1 | Failed first | With a stand-in bash reporting version 3, `make lint` ran and exited 0; `mise.lock` had no Mac entry |
+| 002.1 | Passes | The same `make lint` exits 2: "bash 5 or newer is needed; on a Mac: brew install bash, then export PATH=…" |
+| 002.1 | Passes | A `make` reporting no features, as a stand-in for the old one, exits 2: "this make is too old to stop at a failing command". The real old `make` is 002.4's first step |
+| 002.1 | Passes | All five tools in `mise.lock` have a checksum for both platforms; no Linux entry changed |
+| 002.1 | Passes | `make setup` and `make verify` on Linux: "verify: all checks passed" |
+| 002.1 | Break: an unquoted variable in a script | The rewritten `make lint` exits 2, naming SC2086 |
+| 002.1 | Break: a shell test that fails | The rewritten `make test-shell` exits 2 with "FAIL scripts/zz_test.sh" |
 
 ## Deviations
 
