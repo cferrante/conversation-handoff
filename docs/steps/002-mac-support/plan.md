@@ -1,0 +1,70 @@
+# Step 002: Mac support, plan
+
+Milestone: M2 · Step: 002 · Status: In progress
+
+Spec: [spec.md](spec.md). Each Work row is one logical change, cited by its ID in commits,
+deviations and review findings; every acceptance criterion has a row and a test. A status of
+✅ counts as Done. Rows run in the order the work is done; a row added mid-step goes where it is
+done, and numbers never change.
+
+## Approach
+
+How the step is built, part by part, before any row.
+
+| Part | How |
+|---|---|
+| `Makefile` | The flags only GNU tools have are replaced by ones both have. Two checks at the top stop every target when `make` lacks a feature added in 3.82, or bash is older than 5, and print the Homebrew command |
+| Pinned tools | `mise lock --platform linux-x64,macos-arm64`; the tool versions don't change |
+| Port check | `scripts/port-state <port>`, used by `scripts/run` and its test. It connects to the port on 127.0.0.1, where the services listen, through bash's own `/dev/tcp`, so it needs no command that one system lacks. Connected: prints `in use`. "Connection refused": prints `free`. Anything else, or a number outside 1 to 65535: exits 2 with the reason |
+| Hints | `scripts/run` picks its commands once, from `uname`. The tests put a stand-in `uname` first on the `PATH`, so both systems' hints are tested on either system |
+| Mac check | Its own workflow, `.github/workflows/mac.yml`, on the `macos-26` runner, beside the Linux one, which isn't changed. It skips a change that touches only Markdown files, `docs/` or `LICENSE`; a new kind of file starts it by default. It runs the README's own Mac commands, then `make setup`, `make verify` and `make run` |
+| Trying the Mac check | First in a private copy of this repository, where a failing run or a change broken on purpose leaves nothing behind once the copy is deleted. This repository gets the workflow only when it is green there. Each Mac run stops after 15 minutes, and six runs are the limit before the scope is decided again |
+| Documents | The README has one block per system under "Once per machine"; everything after is shared |
+
+## Known pitfalls, handled up front
+
+| Pitfall | Handled in |
+|---|---|
+| Bash wraps a port above 65535 to another number, so 99999 reads as refused, and so as free | 002.2: the number is checked before connecting; a test uses 99999 |
+| The words for a refused connection change with the system's language | 002.2: the check runs with `LC_ALL=C` |
+| A test that hides Postgres by emptying the `PATH` hides other commands too, and fails for the wrong reason | 002.3: the tests build a folder holding every command the script needs except the one under test |
+| Homebrew's `postgresql@18` isn't on the `PATH`, so an installed Postgres looks missing | 002.3: the Mac hint gives the `PATH` line with the install command; 002.5: so does the README |
+| Homebrew makes the Mac account that installed Postgres its administrator; there is no `postgres` user | 002.3: the Mac hint for a missing role uses `createuser` from that account |
+| The Mac runner has the old `make` and bash first on its `PATH`, so the check could test the wrong ones, or never see them refused | 002.4: a first step runs `make` with each old one and expects the refusal; only then are the new ones put first |
+| A path filter looks at a pull request's whole diff, so a documents-only commit in this step's pull request still starts the Mac check | 002.4: criterion 7 is shown in the private copy, on a separate pull request into this step's branch |
+| Mac runs in a private repository aren't free: $0.062 a minute, taken from the account's monthly allowance ([GitHub's rates](https://docs.github.com/en/billing/reference/actions-runner-pricing), read 2026-12-18) | 002.4: the 15-minute and six-run limits keep the Mac runs to $5.58 at most |
+| A skipped workflow never reports, which would block a merge if it were a required check | 002.4: the Mac check isn't marked required; a red one still stops the merge by the rule in `CONTRIBUTING.md` |
+| `CONTRIBUTING.md` mentions Macs from 002.1 on, before a Mac has run anything | Nothing merges until 002.4 is green. If Mac support is dropped, 002.5 takes the Mac text out and the README says so |
+
+## Work
+
+| ID | Work | Test that must fail first | Done when | Status |
+|---|---|---|---|---|
+| 002.1 | The shared working files: `Makefile`; `CONTRIBUTING.md`; the pull request, decision and spec templates; `CHANGELOG.md` with a 0.1.0 section; the ADR sentence in `docs/decisions.md`; `mise.toml` and `mise.lock` for both systems, Go kept; the `mise lock` line in `AGENTS.md` | With a stand-in bash that reports version 3 first on the `PATH`, `make lint` runs instead of refusing | That `make lint` is refused with the fix named; every tool in `mise.lock` has both platforms (criterion 4, files); `make setup` and `make verify` pass on Linux | Not started |
+| 002.2 | `scripts/port-state`, used in `scripts/run` and in both places in `scripts/run_test.sh` | A listening port reads as in use, a closed one as free, and 99999 and `abc` as "couldn't check"; `make run` with a port in use, and with one that can't be checked, starts nothing | Criteria 1 and 2 pass on Linux, and no script uses `ss` | Not started |
+| 002.3 | Hints for the system `make run` is on | With a stand-in `uname`, Postgres not installed, not running, and with no role for the account running it: the Mac's hints name Homebrew's commands and never `apt`, `service` or the `postgres` user; Linux's are as today | Criterion 3 passes for both systems | Not started |
+| 002.4 | The Mac check, `.github/workflows/mac.yml` | In the private copy: the old `make` and bash are refused on the runner; a pull request with only a document change doesn't start it, then a GNU-only flag pushed to the same one makes it fail | Criteria 4 to 8 pass in the private copy, with 1 to 3 repeated on the Mac by `make verify`; then the check is green on this step's own pull request; the Mac job's time is recorded; about an hour's work at most, or the scope is decided again | Not started |
+| 002.5 | The README's setup for both systems, and the Mac line in `CHANGELOG.md` under Unreleased | None: documents only. Each Mac command is compared with the ones `mac.yml` ran | The README gains at most 10 lines for the Mac and `AGENTS.md` none; the Linux commands are unchanged | Not started |
+| 002.6 | Close the step: review in a fresh context, findings recorded, README status and roadmap updated | None: documents only | Every finding has an outcome; `make verify` and the Mac check pass | Not started |
+
+## Evidence
+
+What each row's checks showed, one check per line: results and pointers only. Checks are
+named Failed first, Passed first time, Passes, Break: *what was broken*, and Measured. How a
+problem was found goes in the commit body, not here.
+
+| ID | Check | Result |
+|---|---|---|
+
+## Deviations
+
+| # | Deviation | Why |
+|---|---|---|
+
+## Review findings
+
+Each finding is reproduced first. Outcomes read "Fixed in `commit`: …", "Skipped: why" or
+"No change needed: why".
+
+| # | Finding | Outcome |
+|---|---|---|
