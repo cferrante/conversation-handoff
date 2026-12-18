@@ -1,0 +1,60 @@
+# Runs the setup a Mac developer follows, then make verify and make run, on an Apple-chip Mac.
+# Beside ci.yml, which runs on every change: this one skips a change that touches only
+# documents, and a new kind of file starts it by default.
+name: mac
+on:
+  pull_request:
+    paths-ignore: ["**.md", "docs/**", "LICENSE"]
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", "docs/**", "LICENSE"]
+permissions:
+  contents: read
+concurrency:
+  group: mac-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  verify:
+    runs-on: macos-26
+    timeout-minutes: 15
+    env:
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # macOS's own make is too old to stop at a failing command, so the Makefile must refuse it.
+      - name: the old make is refused
+        run: |
+          if out=$(PATH=/usr/bin:/bin make lint 2>&1); then echo "not refused: $out"; exit 1; fi
+          echo "$out"
+          grep -qF "this make is too old" <<<"$out"
+      - name: install what the README asks for
+        run: brew install make bash jq postgresql@18
+      - name: the old bash is refused
+        run: |
+          gnubin="$(brew --prefix)/opt/make/libexec/gnubin"
+          if out=$(PATH="$gnubin:/usr/bin:/bin" make lint 2>&1); then echo "not refused: $out"; exit 1; fi
+          echo "$out"
+          grep -qF "bash 5 or newer is needed" <<<"$out"
+      - name: put the new ones first
+        run: |
+          prefix=$(brew --prefix)
+          printf '%s\n' "$prefix/bin" "$prefix/opt/make/libexec/gnubin" "$prefix/opt/postgresql@18/bin" >>"$GITHUB_PATH"
+      - name: start Postgres
+        run: |
+          brew services start postgresql@18
+          for _ in $(seq 30); do pg_isready -q && break; sleep 1; done
+          psql -d postgres -Atc 'select version()'
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          version: 2026.12.6
+          install: false
+          cache: false
+      - name: make setup
+        run: make setup
+      - name: make verify
+        run: make verify
+      - name: make run
+        run: make run
