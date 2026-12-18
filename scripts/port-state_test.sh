@@ -50,6 +50,38 @@ wait "$listener" 2>/dev/null
 listener=""
 expect "the same port, closed" "$port" 0 "free"
 
+# A stuck program: it listens but never accepts, and its queue is full, so a connection waits
+# instead of being answered. The check must give up in a few seconds and not call it free.
+perl -MIO::Socket::INET -e '$| = 1;
+	$s = IO::Socket::INET->new(LocalAddr => "127.0.0.1", LocalPort => 0, Listen => 1) or die;
+	push @c, IO::Socket::INET->new(PeerAddr => "127.0.0.1", PeerPort => $s->sockport, Blocking => 0) for 1 .. 8;
+	select(undef, undef, undef, 0.3); print $s->sockport, "\n"; sleep 60' >"$tmp/stuck" &
+listener=$!
+for _ in $(seq 100); do
+	[ -s "$tmp/stuck" ] && break
+	sleep 0.1
+done
+stuck=$(cat "$tmp/stuck")
+[ -n "$stuck" ] || echo "FAIL the stuck listener did not start"
+scripts/port-state "$stuck" >"$tmp/answer" 2>&1 &
+check=$!
+for _ in $(seq 80); do
+	kill -0 "$check" 2>/dev/null || break
+	sleep 0.1
+done
+if kill "$check" 2>/dev/null; then
+	echo "FAIL a stuck listener: still waiting after 8 seconds"
+	fails=$((fails + 1))
+fi
+wait "$check" 2>/dev/null
+grep -qE "^in use$|couldn't check port '$stuck'" "$tmp/answer" || {
+	echo "FAIL a stuck listener: gave \"$(cat "$tmp/answer")\"; want \"in use\" or \"couldn't check\""
+	fails=$((fails + 1))
+}
+kill "$listener"
+wait "$listener" 2>/dev/null
+listener=""
+
 # Bash wraps a number above 65535 to another port, so it must be refused before connecting.
 for bad in 99999 65536 0 -1 abc "" "80 81"; do
 	expect "not a port" "$bad" 2 ""

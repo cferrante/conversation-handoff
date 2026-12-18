@@ -18,10 +18,16 @@ cant_tell() {
 [[ $port =~ ^[1-9][0-9]{0,4}$ ]] && [ "$port" -le 65535 ] ||
 	cant_tell "it is not a number from 1 to 65535"
 
-if reason=$( (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>&1); then
-	echo "in use"
-elif [[ $reason == *"Connection refused"* ]]; then
-	echo "free"
-else
-	cant_tell "$reason"
+# The connection is tried in the background: a stuck program with a full queue never answers,
+# and bash has no time limit of its own for it. read gives up after 3 seconds (status over 128).
+status=0
+IFS= read -r -t 3 answer < <({ exec 3<>"/dev/tcp/127.0.0.1/$port"; } 2>&1 && echo connected) || status=$?
+if [ "$status" -gt 128 ]; then
+	kill "$!" 2>/dev/null || true
+	cant_tell "no answer after 3 seconds"
 fi
+case $answer in
+connected) echo "in use" ;;
+*"Connection refused"*) echo "free" ;;
+*) cant_tell "${answer:-no reason given}" ;;
+esac
