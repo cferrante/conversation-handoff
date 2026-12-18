@@ -48,18 +48,21 @@ lint:
 	  for f in scripts .claude/hooks .githooks; do if [ -d "$$f" ]; then find "$$f" -type f; fi; done > "$$d/all"; \
 	  find . -maxdepth 1 -type f | sed 's|^\./||' >> "$$d/all"; \
 	  sort "$$d/all" > "$$d/sorted"; files=""; \
-	  while IFS= read -r f; do l=""; IFS= read -r l < "$$f" || true; \
+	  while IFS= read -r f; do [ -r "$$f" ] || { echo "lint: can't read $$f" >&2; exit 1; }; \
+	    l=""; IFS= read -r l < "$$f" || true; \
 	    if [[ $$l =~ ^'#!'(.*[^[:alnum:]_])?(ba)?sh([^[:alnum:]_]|$$) ]]; then files="$$files $$f"; fi; \
 	  done < "$$d/sorted"; \
 	  files="$$files $(REPO_SHELL_FILES)"; [ -z "$${files// /}" ] || shellcheck -x $$files
 
-# The repo's own *_test.sh files, each run even after one fails.
+# The repo's own *_test.sh files, each run even after one fails. As in lint, a search that breaks
+# stops the recipe instead of leaving fewer tests to run.
 # TEST_JOBS of them at once (default: one per core); each test's output is kept apart and a
 # failing one's FAIL lines are shown, after all have run.
 TEST_JOBS ?= $(shell nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 1)
 test-shell:
 	@d=$$(mktemp -d); trap 'rm -rf "$$d"' EXIT; \
-	  { find .claude/hooks scripts -name '*_test.sh' 2>/dev/null || true; find . -maxdepth 1 -name '*_test.sh' | sed 's|^\./||'; } | sort > "$$d/list"; \
+	  for f in .claude/hooks scripts; do if [ -d "$$f" ]; then find "$$f" -name '*_test.sh'; fi; done > "$$d/all"; \
+	  find . -maxdepth 1 -name '*_test.sh' | sed 's|^\./||' >> "$$d/all"; sort "$$d/all" > "$$d/list"; \
 	  [ -s "$$d/list" ] || exit 0; \
 	  tr '\n' '\0' < "$$d/list" | xargs -0 -P "$(TEST_JOBS)" -I{} bash -c 'k=$${1//\//_}; if "./$$1" > "$$2/$$k.out" 2>&1; then echo "ok   $$1"; else touch "$$2/$$k.fail"; fi' _ {} "$$d"; \
 	  fails=0; while IFS= read -r t; do k=$${t//\//_}; [ -e "$$d/$$k.fail" ] || continue; \
