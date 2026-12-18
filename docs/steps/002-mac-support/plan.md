@@ -42,7 +42,7 @@ How the step is built, part by part, before any row.
 |---|---|---|---|---|
 | 002.1 | The shared working files: `Makefile`; `CONTRIBUTING.md`; the pull request, decision and spec templates; `CHANGELOG.md` with a 0.1.0 section; the ADR sentence in `docs/decisions.md`; `mise.toml` and `mise.lock` for both systems, Go kept; the `mise lock` line in `AGENTS.md` | With a stand-in bash that reports version 3 first on the `PATH`, `make lint` runs instead of refusing | That `make lint` is refused with the fix named; every tool in `mise.lock` has both platforms (criterion 4, files); `make setup` and `make verify` pass on Linux | ✅ |
 | 002.2 | `scripts/port-state`, used in `scripts/run` and in both places in `scripts/run_test.sh` | A listening port reads as in use, a closed one as free, and 99999 and `abc` as "couldn't check"; `make run` with a port in use, and with one that can't be checked, starts nothing | Criteria 1 and 2 pass on Linux, and no script uses `ss` | ✅ |
-| 002.3 | Hints for the system `make run` is on | With a stand-in `uname`, Postgres not installed, not running, and with no role for the account running it: the Mac's hints name Homebrew's commands and never `apt`, `service` or the `postgres` user; Linux's are as today | Criterion 3 passes for both systems | Not started |
+| 002.3 | Hints for the system `make run` is on | With a stand-in `uname`, Postgres not installed, not running, and with no role for the account running it: the Mac's hints name Homebrew's commands and never `apt`, `service` or the `postgres` user; Linux's are as today | Criterion 3 passes for both systems | ✅ |
 | 002.4 | The Mac check, `.github/workflows/mac.yml` | In the private copy: the old `make` and bash are refused on the runner; a pull request with only a document change doesn't start it, then a GNU-only flag pushed to the same one makes it fail | Criteria 4 to 8 pass in the private copy, with 1 to 3 repeated on the Mac by `make verify`; then the check is green on this step's own pull request; the Mac job's time is recorded; about an hour's work at most, or the scope is decided again | Not started |
 | 002.5 | The README's setup for both systems, and the Mac line in `CHANGELOG.md` under Unreleased | None: documents only. Each Mac command is compared with the ones `mac.yml` ran | The README gains at most 10 lines for the Mac and `AGENTS.md` none; the Linux commands are unchanged | Not started |
 | 002.6 | Close the step: review in a fresh context, findings recorded, README status and roadmap updated | None: documents only | Every finding has an outcome; `make verify` and the Mac check pass | Not started |
@@ -73,6 +73,12 @@ problem was found goes in the commit body, not here.
 | 002.2 | Break: `scripts/run` ignores a port in use | "port in use: it went on to build or start services" |
 | 002.2 | Break: `scripts/run` takes a failed check as free | "port not checked: it went on to build or start services" |
 | 002.2 | Break: services not stopped at the end | "full run: port 21864 isn't free after the run" |
+| 002.3 | Failed first | With `uname` answering Darwin, all four cases gave Linux's commands: "not running, on Darwin: gives a Linux command (service postgresql)" |
+| 002.3 | Passed first time | Linux's hints, which this row doesn't change. Their break is below |
+| 002.3 | Passes | `scripts/run_hints_test.sh`: not installed, not running, no role, and a role that can't create databases, for each system |
+| 002.3 | Break: always Linux's hints | Every Mac case fails, as before the change |
+| 002.3 | Break: always the Mac's hints | "not running, on Linux: gives a Mac command" |
+| 002.3 | Break: the Mac's start command swapped for Linux's | "not running, on Darwin: lacks: brew services start postgresql@18" |
 
 ## Deviations
 

@@ -17,21 +17,39 @@ die() {
 	exit 1
 }
 
+# The commands that set Postgres up on this system. Homebrew makes the account that installed
+# Postgres its administrator, so a Mac has no postgres user to switch to.
+me=$(id -un)
+case $(uname) in
+Darwin)
+	install="brew install postgresql@18, then: export PATH=\"\$(brew --prefix)/opt/postgresql@18/bin:\$PATH\""
+	start="brew services start postgresql@18"
+	add_role="from the Mac account that installed PostgreSQL: createuser --createdb \"$me\""
+	let_create="from the Mac account that installed PostgreSQL: psql -d postgres -c 'alter role \"$me\" createdb'"
+	;;
+*)
+	add_role="sudo -u postgres createuser --createdb \"\$USER\""
+	install="sudo apt install postgresql, then: $add_role"
+	start="sudo service postgresql start"
+	let_create="sudo -u postgres psql -c 'alter role \"$me\" createdb'"
+	;;
+esac
+
 # Prerequisites, each with its fix.
 command -v "$GO" >/dev/null 2>&1 ||
 	die "Go is not installed. Install the pinned version with: make setup (needs mise, https://mise.jdx.dev)"
 if ! command -v psql >/dev/null 2>&1 || ! command -v pg_isready >/dev/null 2>&1; then
-	die "PostgreSQL is not installed. Install it with: sudo apt install postgresql, then: sudo -u postgres createuser --createdb \"\$USER\""
+	die "PostgreSQL is not installed. Install it with: $install"
 fi
 pg_isready -q -d "${DATABASE_URL:-dbname=postgres}" ||
-	die "can't reach PostgreSQL. Start it with: sudo service postgresql start (PGHOST or DATABASE_URL sets where it runs)"
+	die "can't reach PostgreSQL. Start it with: $start (PGHOST or DATABASE_URL sets where it runs)"
 
 if [ -z "${DATABASE_URL:-}" ]; then
 	db=conversation_handoff
 	psql -d postgres -Atqc 'select 1' >/dev/null 2>&1 ||
-		die "PostgreSQL is running but won't let $(id -un) in. Create a role: sudo -u postgres createuser --createdb \"\$USER\""
+		die "PostgreSQL is running but won't let $me in. Create a role: $add_role"
 	if [ "$(psql -d postgres -Atqc "select count(*) from pg_database where datname = '$db'")" = 0 ]; then
-		createdb "$db" || die "can't create the database $db; the role needs CREATEDB: sudo -u postgres psql -c 'alter role \"$(id -un)\" createdb'"
+		createdb "$db" || die "can't create the database $db; the role needs CREATEDB: $let_create"
 		echo "make run: created the database $db" >&2
 	fi
 	export DATABASE_URL="dbname=$db"

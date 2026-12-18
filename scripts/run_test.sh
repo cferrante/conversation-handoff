@@ -47,11 +47,11 @@ else
 fi
 
 # 2. Postgres unreachable: the libpq setting PGHOST points at a socket folder with no server.
+# run_hints_test.sh checks the command each system's hint gives.
 if PGHOST=/nonexistent scripts/run >"$out" 2>&1; then
 	fail "no Postgres: exited 0"
 else
 	expect "no Postgres" "can't reach PostgreSQL"
-	expect "no Postgres" "sudo service postgresql start"
 fi
 
 # 3. Everything in place: a throwaway database and free ports.
