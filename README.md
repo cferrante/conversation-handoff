@@ -17,11 +17,19 @@ Two-way customer messaging where an AI agent answers first and hands the convers
 ### Once per machine
 
 You need [mise](https://mise.jdx.dev) and PostgreSQL. The tests reach Postgres over the local
-socket as your user, so give that user a role that can create databases:
+socket as your user, with a role that can create databases. On Linux:
 
 ```sh
 sudo apt install postgresql
 sudo -u postgres createuser --createdb "$USER"
+```
+
+On a Mac with an Apple chip and macOS 26 (add the `export` line to `~/.zshrc` to keep it):
+
+```sh
+brew install make bash jq postgresql@18
+export PATH="$(brew --prefix)/opt/postgresql@18/bin:$(brew --prefix)/opt/make/libexec/gnubin:$(brew --prefix)/bin:$PATH"
+brew services start postgresql@18
 ```
 
 ### Once per clone

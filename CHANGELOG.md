@@ -15,6 +15,14 @@ notice (refactors, tests, notes) stays out; the git log has it.
 
 ## [Unreleased]
 
+### Added
+
+- **Setup:** `make setup`, `make verify` and `make run` work on a Mac with an Apple chip and macOS 26, with setup steps in the README (#2)
+
+### Fixed
+
+- **Trying it:** `make run` stops when it can't check a port, instead of taking the port as free (#2)
+
 ## [0.1.0] - 2026-12-15
 
 ### Added

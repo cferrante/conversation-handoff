@@ -44,7 +44,7 @@ How the step is built, part by part, before any row.
 | 002.2 | `scripts/port-state`, used in `scripts/run` and in both places in `scripts/run_test.sh` | A listening port reads as in use, a closed one as free, and 99999 and `abc` as "couldn't check"; `make run` with a port in use, and with one that can't be checked, starts nothing | Criteria 1 and 2 pass on Linux, and no script uses `ss` | ✅ |
 | 002.3 | Hints for the system `make run` is on | With a stand-in `uname`, Postgres not installed, not running, and with no role for the account running it: the Mac's hints name Homebrew's commands and never `apt`, `service` or the `postgres` user; Linux's are as today | Criterion 3 passes for both systems | ✅ |
 | 002.4 | The Mac check, `.github/workflows/mac.yml` | In the private copy: the old `make` and bash are refused on the runner; a pull request with only a document change doesn't start it, then a GNU-only flag pushed to the same one makes it fail | Criteria 4 to 8 pass in the private copy, with 1 to 3 repeated on the Mac by `make verify`; then the check is green on this step's own pull request; the Mac job's time is recorded; about an hour's work at most, or the scope is decided again | In progress |
-| 002.5 | The README's setup for both systems, and the Mac line in `CHANGELOG.md` under Unreleased | None: documents only. Each Mac command is compared with the ones `mac.yml` ran | The README gains at most 10 lines for the Mac and `AGENTS.md` none; the Linux commands are unchanged | Not started |
+| 002.5 | The README's setup for both systems, and the Mac line in `CHANGELOG.md` under Unreleased | None: documents only. Each Mac command is compared with the ones `mac.yml` ran | The README gains at most 10 lines for the Mac and `AGENTS.md` none; the Linux commands are unchanged | ✅ |
 | 002.6 | Close the step: review in a fresh context, findings recorded, README status and roadmap updated | None: documents only | Every finding has an outcome; `make verify` and the Mac check pass | Not started |
 
 ## Evidence
@@ -85,6 +85,8 @@ problem was found goes in the commit body, not here.
 | 002.4 | Passes | A pull request changing only `README.md` and `docs/roadmap.md`: the Linux check ran, the Mac check didn't start |
 | 002.4 | Break: `stat -c`, which only GNU tools have, in `scripts/run` | The Mac check failed at `make verify`, "full run: exited non-zero"; the Linux check passed on the same commit |
 | 002.4 | Measured | The Mac job took 59 s; the Linux job on the same commit, 1 min 32 s |
+| 002.5 | Passes | The README's two `brew` commands, and its `PATH` folders in their order, are the ones `mac.yml` ran |
+| 002.5 | Measured | The README gains 8 lines and `AGENTS.md` none; the two Linux commands are unchanged |
 
 ## Deviations
 
