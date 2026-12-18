@@ -55,6 +55,8 @@ if [ -z "${DATABASE_URL:-}" ]; then
 	export DATABASE_URL="dbname=$db"
 fi
 
+[ "$API_PORT" != "$FAKE_PROVIDER_PORT" ] ||
+	die "API_PORT and FAKE_PROVIDER_PORT are both $API_PORT; give each its own port"
 for setting in API_PORT FAKE_PROVIDER_PORT; do
 	port=${!setting}
 	state=$(scripts/port-state "$port") ||

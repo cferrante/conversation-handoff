@@ -107,6 +107,14 @@ for setting in API_PORT FAKE_PROVIDER_PORT; do
 	expect "port not checked" "couldn't check port 99999, set by $setting"
 	expect_not_started "port not checked"
 done
+
+# 6. The same port for both services: it stops and names both settings.
+if env DATABASE_URL="dbname=$db" API_PORT="$api_port" FAKE_PROVIDER_PORT="$api_port" \
+	scripts/run >"$out" 2>&1; then
+	fail "same port twice: exited 0"
+fi
+expect "same port twice" "API_PORT and FAKE_PROVIDER_PORT are both $api_port; give each its own port"
+expect_not_started "same port twice"
 dropdb --force "$db" || echo "warning: could not drop test database $db"
 
 if [ "$fails" -ne 0 ]; then
