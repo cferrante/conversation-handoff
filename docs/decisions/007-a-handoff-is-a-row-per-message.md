@@ -34,7 +34,7 @@ to `waiting`; a message that has a row is never answered by the AI and never han
 | Money | $0 |
 | Storage | One small row per message that hands off; none for other messages |
 | The worker, every message | One more indexed lookup, inside the query that already reads the message; not measured |
-| The worker, a message that hands off | A short transaction that locks the conversation, adds the row and changes the state, instead of one update |
+| The worker, a message that hands off | One statement that adds the row and changes the state, instead of one that only changes the state |
 | Conversations already waiting | They have no row, and the list says so. Their message can't be known for certain, so none is made up |
 
 ## Options rejected

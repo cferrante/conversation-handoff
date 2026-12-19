@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/cferrante/conversation-handoff/internal/ai"
+	"github.com/cferrante/conversation-handoff/internal/handoff"
 	"github.com/cferrante/conversation-handoff/internal/intent"
 	"github.com/cferrante/conversation-handoff/internal/queue"
 )
@@ -44,17 +45,25 @@ func (h *Handler) Handle(ctx context.Context, job queue.Job) error {
 		words                     []string
 		optedOut                  bool
 		recorded                  *string
+		handedOff                 bool
 	)
 	err := h.DB.QueryRow(ctx, `
 		select m.body, m.to_number, c.customer_number, c.state, c.version, c.brand_id, b.handoff_words,
 		       exists (select 1 from opt_outs o where o.brand_id = c.brand_id and o.customer_number = c.customer_number),
-		       (select r.body from outbound_messages r where r.reply_to = m.id)
+		       (select r.body from outbound_messages r where r.reply_to = m.id),
+		       exists (select 1 from handoffs h where h.message_id = m.id)
 		from messages m
 		join conversations c on c.id = m.conversation_id
 		join brands b on b.id = c.brand_id
-		where m.id = $1`, job.MessageID).Scan(&body, &to, &customer, &state, &version, &brand, &words, &optedOut, &recorded)
+		where m.id = $1`, job.MessageID).Scan(&body, &to, &customer, &state, &version, &brand, &words, &optedOut, &recorded, &handedOff)
 	if err != nil {
 		return fmt.Errorf("conversation: read message %v: %w", job.MessageID, err)
+	}
+
+	// This message already sent the conversation to a person, so there is nothing left to do,
+	// even if the conversation has gone back to the AI since.
+	if handedOff {
+		return nil
 	}
 
 	switch intent.Classify(body, words) {
@@ -65,10 +74,7 @@ func (h *Handler) Handle(ctx context.Context, job queue.Job) error {
 			on conflict do nothing`, job.ConversationID)
 		return err
 	case intent.Handoff:
-		// Only from ai: a later request for a person while already waiting changes nothing.
-		_, err := h.DB.Exec(ctx, `update conversations set state = 'waiting', version = version + 1
-			where id = $1 and state = 'ai'`, job.ConversationID)
-		return err
+		return handoff.Save(ctx, h.DB, job.MessageID, handoff.Asked)
 	}
 
 	if state != "ai" || optedOut {

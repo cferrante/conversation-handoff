@@ -13,8 +13,10 @@ erDiagram
     brands ||--o{ opt_outs : "may not text"
     conversations ||--o{ messages : receives
     conversations ||--o{ outbound_messages : sends
+    conversations ||--o{ handoffs : "waits because of"
     messages ||--o| jobs : "handled by"
     messages ||--o| outbound_messages : "answered by"
+    messages ||--o| handoffs : "may cause"
     tenants {
         uuid id PK
         text name
@@ -81,6 +83,16 @@ erDiagram
         text body
         timestamptz created_at
         timestamptz sent_at "empty until confirmed"
+    }
+    handoffs {
+        uuid id PK
+        uuid tenant_id FK
+        uuid brand_id FK
+        uuid conversation_id FK
+        uuid message_id FK,UK "the message that caused it"
+        text reason "asked, possible_opt_out or failed"
+        text error "only when failed"
+        timestamptz created_at
     }
 ```
 

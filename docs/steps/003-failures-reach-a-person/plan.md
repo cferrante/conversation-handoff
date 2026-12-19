@@ -13,7 +13,7 @@ How the step is built, part by part, before any row.
 
 | Part | How |
 |---|---|
-| Saving a handoff | One function in a new package, `internal/handoff`, used by the webhook, the message handler and the failure path. In the caller's transaction it locks the conversation, inserts the row unless the message has one, and moves the conversation from `ai` to `waiting` |
+| Saving a handoff | One function in a new package, `internal/handoff`, used by the webhook, the message handler and the failure path. One SQL statement inserts the row unless the message has one, and moves the conversation from `ai` to `waiting`, so it needs no transaction or lock of its own |
 | Possible opt-outs | `intent.Classify` gains a result between opt-out and handoff. The webhook acts on it when it saves; the handler does too, for messages saved before the upgrade |
 | Failure count | `jobs` gains `failures` and `held_until`. `Release` and the new `Fail` end the lease and set `held_until`, so a lease still there when a job is claimed is one that ran out |
 | Failure limit | The worker takes the conversation's lock, then checks the limit: below five it handles the job; at five it only hands it off. The waits are one list beside the lease, and the limit follows from its length: one try, then one more after each wait |
@@ -28,7 +28,7 @@ How the step is built, part by part, before any row.
 |---|---|
 | Two test files use a uuid as the customer's number and would fail the format check for the wrong reason | 003.2: they get phone numbers in the same commit |
 | A zero byte in the provider's message id or the brand's number also gives `503` every time; replacing it could make two ids the same | 003.3: refused with `400`, like a missing one |
-| The webhook and a worker change one conversation at the same moment and block each other | 003.4: the conversation is always locked first; a test runs both at once |
+| The webhook and a worker change one conversation at the same moment and block each other | 003.5: a test runs both at once |
 | A job held back by the old version looks like a lease that ran out after the upgrade | 003.6: it costs that job one failure of five, once; accepted |
 | The error can't be saved because of its own bytes, so the handoff fails forever | 003.8: cleaned before saving; a test uses a zero byte and invalid UTF-8 |
 | Tests that wait out the real waits take minutes | 003.8: the list of waits is a field of the worker, set to milliseconds in tests; one test checks the real values and that they give five tries |
@@ -43,7 +43,7 @@ How the step is built, part by part, before any row.
 | 003.1 | `docs/data-model.md` with today's eight tables, linked from `docs/decisions.md` and `AGENTS.md`; the migrations rule says it changes with each migration | None: documents only. Its tables and columns are compared with a migrated database | Every table and column matches, `schema_migrations` aside | ✅ |
 | 003.2 | Customer numbers in E.164 format: the webhook's check, and a migration for the database's | `(555) 0100` is saved today; the database accepts it too | Criterion 15; criterion 17 for a bad number | ✅ |
 | 003.3 | A zero byte in a message no longer stops it being saved | A message with one gets `503` | Criterion 16; in an id or the brand's number it gets `400` | ✅ |
-| 003.4 | The `handoffs` table and `internal/handoff`; a handoff word saves its row; a message with a row is left alone | `agent` leaves no row; its job run again after a hand-back moves the conversation to `waiting` again | Criteria 4 and 6, and 5 for `asked` | Not started |
+| 003.4 | The `handoffs` table and `internal/handoff`; a handoff word saves its row; a message with a row is left alone | `agent` leaves no row; its job run again after a hand-back moves the conversation to `waiting` again | Criteria 4 and 6, and 5 for `asked` | ✅ |
 | 003.5 | Possible opt-outs held when saved | `please stop texting me` gets an AI reply, and so does the question queued ahead of it | Criteria 1, 2 and 3, and 5 for `possible_opt_out` | Not started |
 | 003.6 | The queue counts failures: `Fail`, `held_until`, and leases that ran out; new cases in the contract suite | A lease that ran out leaves the count at zero; a job handed back keeps it at zero | The contract suite passes with the new cases; criterion 11 for the hand-backs | Not started |
 | 003.7 | The provider's answer kept out of the logs | A failed send logs the customer's text | Criterion 14 for the logs | Not started |
@@ -70,11 +70,19 @@ problem was found goes in the commit body, not here.
 | 003.3 | Passes | The message is saved as `a�b` with its job; the other two get `400`; `make verify-fast` |
 | 003.3 | Break: the byte dropped instead of replaced | `saved "ab", want "a�b"` |
 | 003.3 | Break: the provider's id not checked | `status = 503, want 400` |
+| 003.4 | Failed first | With the table there and the handler unchanged: `a request for a person has the reason ""; want asked`; with the table refusing writes, `agent` still moved the conversation; its job run again took the conversation from the AI a second time |
+| 003.4 | Passes | `internal/conversation`, `internal/handoff` and `internal/schema`; the data model page matches all 59 columns of 9 tables |
+| 003.4 | Passed first time | Two tests added because the breaks below got past the first ones: a failed question left alone, and one message saved twice |
+| 003.4 | Break: the handler's check for a row removed | `AI calls 1, replies 1 for a message a person has; want 0` |
+| 003.4 | Break: the state moved even when the row was already there | `saved again: state "waiting", version 4` |
+| 003.4 | Break: the state moved from any state | `state "waiting" version 3 after two requests; want waiting, 2` |
 
 ## Deviations
 
 | # | Deviation | Why |
 |---|---|---|
+| 1 | 003.4: a handoff is saved by one SQL statement, without first locking the conversation | The lock was planned to save the row and the state change together, and to keep the webhook and a worker from blocking each other. One statement is already saved whole or not at all. While a worker waits for the conversation it holds nothing the webhook needs, so neither can block the other for good; 003.5 tests both at once |
+| 2 | The test of the webhook and a worker at once is in 003.5, not 003.4 | The webhook saves its first handoff in 003.5, so before that there is nothing to run at once |
 
 ## Review findings
 

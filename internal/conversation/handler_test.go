@@ -81,14 +81,38 @@ func (f *fixture) exec(sql string, args ...any) {
 // receive stores a message the customer sent to number and handles its job.
 func (f *fixture) receive(number, text string) uuid.UUID {
 	f.t.Helper()
-	msg := uuid.Must(uuid.NewV7())
-	f.exec(`insert into messages (id, tenant_id, brand_id, conversation_id, provider_message_id, to_number, body)
-		values ($1, $2, $3, $4, $5, $6, $7)`, msg, f.tenant, f.brand, f.conv, msg.String(), number, text)
-	job := queue.Job{ID: uuid.Must(uuid.NewV7()), ConversationID: f.conv, MessageID: msg, Attempt: 1}
-	if err := f.handler.Handle(context.Background(), job); err != nil {
+	msg := f.store(number, text)
+	if err := f.handle(msg); err != nil {
 		f.t.Fatalf("Handle(%q): %v", text, err)
 	}
 	return msg
+}
+
+// store saves a message the customer sent to number, without handling it.
+func (f *fixture) store(number, text string) uuid.UUID {
+	f.t.Helper()
+	msg := uuid.Must(uuid.NewV7())
+	f.exec(`insert into messages (id, tenant_id, brand_id, conversation_id, provider_message_id, to_number, body)
+		values ($1, $2, $3, $4, $5, $6, $7)`, msg, f.tenant, f.brand, f.conv, msg.String(), number, text)
+	return msg
+}
+
+// handle runs a stored message's job; calling it again is a redelivered job.
+func (f *fixture) handle(msg uuid.UUID) error {
+	return f.handler.Handle(context.Background(),
+		queue.Job{ID: uuid.Must(uuid.NewV7()), ConversationID: f.conv, MessageID: msg, Attempt: 1})
+}
+
+// reason is why msg sent its conversation to a person; empty when it didn't.
+func (f *fixture) reason(msg uuid.UUID) string {
+	f.t.Helper()
+	var r string
+	if err := f.db.QueryRow(context.Background(),
+		"select coalesce((select reason from handoffs where message_id = $1 and conversation_id = $2 and brand_id = $3 and tenant_id = $4), '')",
+		msg, f.conv, f.brand, f.tenant).Scan(&r); err != nil {
+		f.t.Fatal(err)
+	}
+	return r
 }
 
 func (f *fixture) state() (string, int64) {
@@ -186,5 +210,83 @@ func TestARecordedReplyIsPassedOnWithoutAskingTheAIAgain(t *testing.T) {
 	}
 	if n := len(f.sender.sent); n != 2 || f.sender.sent[1].Body != "the recorded reply" {
 		t.Fatalf("sender got %+v; want the recorded reply passed on again", f.sender.sent)
+	}
+}
+
+// The reason is kept with the message that gave it. A second request while the conversation
+// already waits is kept too, and changes neither the state nor its version.
+func TestEachRequestForAPersonSavesItsReason(t *testing.T) {
+	f := newFixture(t, nil)
+	question := f.receive(firstNumber, "what are your hours?")
+	first := f.receive(firstNumber, "agent")
+	second := f.receive(firstNumber, "human please")
+	if r := f.reason(question); r != "" {
+		t.Errorf("an ordinary question has the reason %q; want none", r)
+	}
+	for _, msg := range []uuid.UUID{first, second} {
+		if r := f.reason(msg); r != "asked" {
+			t.Errorf("a request for a person has the reason %q; want asked", r)
+		}
+	}
+	if s, v := f.state(); s != "waiting" || v != 2 {
+		t.Errorf("state %q version %d after two requests; want waiting, 2", s, v)
+	}
+}
+
+// The reason and the move to waiting are saved together or not at all.
+func TestAHandoffIsSavedWholeOrNotAtAll(t *testing.T) {
+	for _, table := range []string{"handoffs", "conversations"} {
+		t.Run("when "+table+" can't be written", func(t *testing.T) {
+			f := newFixture(t, nil)
+			f.exec(`create function refuse() returns trigger language plpgsql as
+				$$ begin raise exception 'refused by the test'; end $$`)
+			f.exec("create trigger refuse before insert or update on " + table + " for each row execute function refuse()")
+			msg := f.store(firstNumber, "agent")
+			if err := f.handle(msg); err == nil {
+				t.Error("Handle reported no error, so the job would be marked done")
+			}
+			if s, v := f.state(); s != "ai" || v != 1 {
+				t.Errorf("state %q version %d; want ai, 1", s, v)
+			}
+			if r := f.reason(msg); r != "" {
+				t.Errorf("reason %q saved without the move", r)
+			}
+		})
+	}
+}
+
+// A job can run again after its conversation has gone back to the AI. The message already
+// had its handoff, so it neither takes the conversation away a second time nor gets an answer.
+func TestAMessageThatHandedOffIsLeftAloneAfterwards(t *testing.T) {
+	f := newFixture(t, nil)
+	msg := f.receive(firstNumber, "agent")
+	f.exec("update conversations set state = 'ai', version = version + 1 where id = $1", f.conv)
+	if err := f.handle(msg); err != nil {
+		t.Fatal(err)
+	}
+	if s, v := f.state(); s != "ai" || v != 3 {
+		t.Errorf("state %q version %d after the old job ran again; want ai, 3", s, v)
+	}
+	if f.ai.calls != 0 || len(f.sender.sent) != 0 {
+		t.Errorf("AI calls %d, replies %d for a message that handed off; want 0", f.ai.calls, len(f.sender.sent))
+	}
+	f.receive(firstNumber, "what are your hours?")
+	if f.ai.calls != 1 {
+		t.Errorf("AI calls %d for a new question once the AI has the conversation; want 1", f.ai.calls)
+	}
+}
+
+// A question that went to a person because it kept failing reads like any other question, so
+// only its row keeps the AI from answering it once the conversation is back.
+func TestAQuestionThatFailedIsNotAnsweredLater(t *testing.T) {
+	f := newFixture(t, nil)
+	msg := f.store(firstNumber, "what are your hours?")
+	f.exec(`insert into handoffs (id, tenant_id, brand_id, conversation_id, message_id, reason, error)
+		values ($1, $2, $3, $4, $5, 'failed', 'an error')`, uuid.Must(uuid.NewV7()), f.tenant, f.brand, f.conv, msg)
+	if err := f.handle(msg); err != nil {
+		t.Fatal(err)
+	}
+	if f.ai.calls != 0 || len(f.sender.sent) != 0 {
+		t.Errorf("AI calls %d, replies %d for a message a person has; want 0", f.ai.calls, len(f.sender.sent))
 	}
 }
