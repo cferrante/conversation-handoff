@@ -1,6 +1,6 @@
 # Step 003: Failures reach a person, plan
 
-Milestone: M2 · Step: 003 · Status: In progress
+Milestone: M2 · Step: 003 · Status: Done
 
 Spec: [spec.md](spec.md). Each Work row is one logical change, cited by its ID in commits,
 deviations and review findings; every acceptance criterion has a row and a test. A status of
@@ -51,7 +51,7 @@ How the step is built, part by part, before any row.
 | 003.9 | `make waiting` | The list leaves out a conversation with no row, and prints a control character as it is | Criterion 18, and 17 for a database with rows | ✅ |
 | 003.10 | The sample's second customer, the README's sample output and `make waiting` in it | `make run` shows no held message | Criterion 19 | ✅ |
 | 003.12 | Hold `optout` and `stopall`, written as one word, as possible opt-outs | The AI answers `OPTOUT` | Criterion 2 | ✅ |
-| 003.11 | Close the step and M2: review in a fresh context, findings recorded, the README's Status and roadmap updated, `CHANGELOG.md` section 0.2.0 | None: documents only | Every finding has an outcome; `make verify` and the Mac check pass | Not started |
+| 003.11 | Close the step and M2: review in a fresh context, findings recorded, the README's Status and roadmap updated, `CHANGELOG.md` section 0.2.0 | None: documents only | Every finding has an outcome; `make verify` and the Mac check pass | ✅ |
 
 ## Evidence
 
@@ -116,6 +116,7 @@ problem was found goes in the commit body, not here.
 | 003.12 | Failed first | `Classify("OPTOUT") = None, want PossibleOptOut`; the webhook saved `OPTOUT` with no reason |
 | 003.12 | Passes | Both words, in any case, alone or in a sentence, and before a handoff word; `optouts` is still an ordinary message |
 | 003.12 | Break: both added to the seven words | `Classify("OPTOUT") = OptOut`, and the webhook's test finds 1 opt-out recorded |
+| 003.11 | Passes | Eight review findings, each with an outcome; `make verify` on Linux with PostgreSQL 18 |
 
 ## Deviations
 
@@ -132,3 +133,11 @@ Each finding is reproduced first. Outcomes read "Fixed in `commit`: …", "Skipp
 
 | # | Finding | Outcome |
 |---|---|---|
+| 1 | `make waiting` takes the first saved reason as the start of the wait. A customer waiting since before reasons were kept loses their place, and the note that their start is unknown, by writing again | Fixed in `8bc6fb5`: the start is saved with the move to `waiting`, and shown as unknown where it is |
+| 2 | Go's own errors quote what the provider sent, such as a `Location` it can't parse, so the provider's answer can still reach the log | Fixed in `b952a49`: the log says only what kind of failure it was; the whole error goes to the handoff |
+| 3 | A redirect from the provider is followed as a GET, and a 200 from that page is recorded as a confirmed send: the customer gets nothing and no one is told. It was there before this step | Fixed in `b952a49`: a redirect isn't followed and counts as a failed try |
+| 4 | A stop can cancel a claim that the database has already saved. The job stays leased, and its lease running out counts as a failure, which criterion 11 rules out | Fixed in `6d0fa95`: the claim outlives the stop, then the job is handed back |
+| 5 | Only 512 bytes of the provider's answer are read, so one in a script that takes more than a byte a character is cut short of the 500 characters criterion 14 asks for | Fixed in `b952a49`: 4,096 bytes are read |
+| 6 | Two behaviours of the worker can be removed without a test failing: handing back a job whose conversation is locked without counting a failure, and handing it back at once on a stop | Fixed in `e7e06b9`: a test for each; with the behaviour removed, it fails |
+| 7 | Row 003.8 claims criterion 5 for `failed`, and no test saves a failure for a conversation that already waits | Fixed in `e7e06b9`: a test; the code was right |
+| 8 | `CHANGELOG.md` has nothing for this step | Fixed in the commit that adds this table |
