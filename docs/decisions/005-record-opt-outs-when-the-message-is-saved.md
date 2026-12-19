@@ -6,6 +6,10 @@ Date: 2026-12-15
 
 Accepted
 
+Updated 2026-12-19: changed in part by
+[008](008-hold-a-possible-opt-out-when-it-is-saved.md): a possible opt-out is handed off when the
+message is saved, not by the worker.
+
 ## Decision
 
 The webhook classifies each inbound message and, when it is an opt-out, records the opt-out

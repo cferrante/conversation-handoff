@@ -6,6 +6,9 @@ Date: 2026-12-15
 
 Accepted
 
+Updated 2026-12-19: changed in part by [010](010-the-queue-counts-failed-tries.md), which adds
+reporting a failed try.
+
 ## Decision
 
 The queue interface is `Claim(lease)`, `Done(job)` and `Release(job)`, where each claim carries

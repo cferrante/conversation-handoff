@@ -1,0 +1,75 @@
+# Step 003: Failures reach a person, plan
+
+Milestone: M2 · Step: 003 · Status: In progress
+
+Spec: [spec.md](spec.md). Each Work row is one logical change, cited by its ID in commits,
+deviations and review findings; every acceptance criterion has a row and a test. A status of
+✅ counts as Done. Rows run in the order the work is done; a row added mid-step goes where it is
+done, and numbers never change.
+
+## Approach
+
+How the step is built, part by part, before any row.
+
+| Part | How |
+|---|---|
+| Saving a handoff | One function in a new package, `internal/handoff`, used by the webhook, the message handler and the failure path. In the caller's transaction it locks the conversation, inserts the row unless the message has one, and moves the conversation from `ai` to `waiting` |
+| Possible opt-outs | `intent.Classify` gains a result between opt-out and handoff. The webhook acts on it when it saves; the handler does too, for messages saved before the upgrade |
+| Failure count | `jobs` gains `failures` and `held_until`. `Release` and the new `Fail` end the lease and set `held_until`, so a lease still there when a job is claimed is one that ran out |
+| Failure limit | The worker takes the conversation's lock, then checks the limit: below five it handles the job; at five it only hands it off. The waits are one list beside the lease, and the limit follows from its length: one try, then one more after each wait |
+| Ordinary stop | When the worker's context has ended, an interrupted job is released at once, with a fresh context that has a time limit |
+| Provider's answer | The provider's error prints only the status code. Its answer is in a separate field that only the failure path reads, so logging an error can't leak it |
+| `make waiting` | A small Go program, `cmd/waiting`, with the same `DATABASE_URL` setting as the rest; it only reads |
+| Data model | `docs/data-model.md` shows what the migrations create, starting with today's eight tables; each migration here changes it in the same commit |
+
+## Known pitfalls, handled up front
+
+| Pitfall | Handled in |
+|---|---|
+| Two test files use a uuid as the customer's number and would fail the format check for the wrong reason | 003.2: they get phone numbers in the same commit |
+| A zero byte in the provider's message id or the brand's number also gives `503` every time; replacing it could make two ids the same | 003.3: refused with `400`, like a missing one |
+| The webhook and a worker change one conversation at the same moment and block each other | 003.4: the conversation is always locked first; a test runs both at once |
+| A job held back by the old version looks like a lease that ran out after the upgrade | 003.6: it costs that job one failure of five, once; accepted |
+| The error can't be saved because of its own bytes, so the handoff fails forever | 003.8: cleaned before saving; a test uses a zero byte and invalid UTF-8 |
+| Tests that wait out the real waits take minutes | 003.8: the list of waits is a field of the worker, set to milliseconds in tests; one test checks the real values and that they give five tries |
+| The fifth failure is reported after a reply was confirmed | 003.8: the failure path looks for a confirmed reply first |
+| A customer's text holds control characters that change the terminal | 003.9: printed escaped |
+| `make waiting` runs on a database the new version hasn't upgraded | 003.9: it stops and says to run `make run`, or start the API, first |
+
+## Work
+
+| ID | Work | Test that must fail first | Done when | Status |
+|---|---|---|---|---|
+| 003.1 | `docs/data-model.md` with today's eight tables, linked from `docs/decisions.md` and `AGENTS.md`; the migrations rule says it changes with each migration | None: documents only. Its tables and columns are compared with a migrated database | Every table and column matches, `schema_migrations` aside | Not started |
+| 003.2 | Customer numbers in E.164 format: the webhook's check, and a migration for the database's | `(555) 0100` is saved today; the database accepts it too | Criterion 15; criterion 17 for a bad number | Not started |
+| 003.3 | A zero byte in a message no longer stops it being saved | A message with one gets `503` | Criterion 16; in an id or the brand's number it gets `400` | Not started |
+| 003.4 | The `handoffs` table and `internal/handoff`; a handoff word saves its row; a message with a row is left alone | `agent` leaves no row; its job run again after a hand-back moves the conversation to `waiting` again | Criteria 4 and 6, and 5 for `asked` | Not started |
+| 003.5 | Possible opt-outs held when saved | `please stop texting me` gets an AI reply, and so does the question queued ahead of it | Criteria 1, 2 and 3, and 5 for `possible_opt_out` | Not started |
+| 003.6 | The queue counts failures: `Fail`, `held_until`, and leases that ran out; new cases in the contract suite | A lease that ran out leaves the count at zero; a job handed back keeps it at zero | The contract suite passes with the new cases; criterion 11 for the hand-backs | Not started |
+| 003.7 | The provider's answer kept out of the logs | A failed send logs the customer's text | Criterion 14 for the logs | Not started |
+| 003.8 | The failure limit in the worker: the waits, the handoff, the check at claim, the ordinary stop | A message that always fails is still tried after the fifth time, and the next message never runs | Criteria 7 to 13, 14 for the saved error, and 5 for `failed` | Not started |
+| 003.9 | `make waiting` | The list leaves out a conversation with no row, and prints a control character as it is | Criterion 18, and 17 for a database with rows | Not started |
+| 003.10 | The sample's second customer, the README's sample output and `make waiting` in it | `make run` shows no held message | Criterion 19 | Not started |
+| 003.11 | Close the step and M2: review in a fresh context, findings recorded, the README's Status and roadmap updated, `CHANGELOG.md` section 0.2.0 | None: documents only | Every finding has an outcome; `make verify` and the Mac check pass | Not started |
+
+## Evidence
+
+What each row's checks showed, one check per line: results and pointers only. Checks are
+named Failed first, Passed first time, Passes, Break: *what was broken*, and Measured. How a
+problem was found goes in the commit body, not here.
+
+| ID | Check | Result |
+|---|---|---|
+
+## Deviations
+
+| # | Deviation | Why |
+|---|---|---|
+
+## Review findings
+
+Each finding is reproduced first. Outcomes read "Fixed in `commit`: …", "Skipped: why" or
+"No change needed: why".
+
+| # | Finding | Outcome |
+|---|---|---|
