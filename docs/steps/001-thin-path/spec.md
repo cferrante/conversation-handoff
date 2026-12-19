@@ -6,6 +6,9 @@ Done
 
 Once Approved, a change adds a line here: "Amended YYYY-MM-DD: what changed, and why".
 
+Amended 2026-12-19: Out of scope no longer says each item is taken up in a later milestone,
+because the roadmap decides what is built and not every item is on it.
+
 ## Outcome
 
 One inbound text message travels from the SMS provider's webhook to one reply, and the three
@@ -30,7 +33,7 @@ fresh clone with one command.
 
 ## Out of scope
 
-Each is taken up in a later milestone, once this path is proven.
+None is part of this step. The roadmap says what is built next.
 
 | Left out | Why not now |
 |---|---|
