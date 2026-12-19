@@ -50,6 +50,7 @@ How the step is built, part by part, before any row.
 | 003.8 | The failure limit in the worker: the waits, the handoff, the check at claim, the ordinary stop | A message that always fails is still tried after the fifth time, and the next message never runs | Criteria 7 to 13, 14 for the saved error, and 5 for `failed` | ✅ |
 | 003.9 | `make waiting` | The list leaves out a conversation with no row, and prints a control character as it is | Criterion 18, and 17 for a database with rows | ✅ |
 | 003.10 | The sample's second customer, the README's sample output and `make waiting` in it | `make run` shows no held message | Criterion 19 | ✅ |
+| 003.12 | Hold `optout` and `stopall`, written as one word, as possible opt-outs | The AI answers `OPTOUT` | Criterion 2 | ✅ |
 | 003.11 | Close the step and M2: review in a fresh context, findings recorded, the README's Status and roadmap updated, `CHANGELOG.md` section 0.2.0 | None: documents only | Every finding has an outcome; `make verify` and the Mac check pass | Not started |
 
 ## Evidence
@@ -111,7 +112,10 @@ problem was found goes in the commit body, not here.
 | 003.9 | Break: the upgrade changes old rows | `conversations changed`, and `the old job has 7 failures` |
 | 003.10 | Failed first | `scripts/run_test.sh`: no held message in the sample, and `make waiting` lacked `2 conversations wait for a person` |
 | 003.10 | Passes | The same test; the sample checks the state and the reason itself, and that the second customer is sent nothing. The README's output is from one run, with its numbers changed |
-| 003.10 | Break: possible opt-outs not recognised `after "please stop texting me" the conversation is "ai" with the reason "none"`: `make run` exits non-zero |
+| 003.10 | Break: possible opt-outs not recognised | `after "please stop texting me" the conversation is "ai" with the reason "none"`: `make run` exits non-zero |
+| 003.12 | Failed first | `Classify("OPTOUT") = None, want PossibleOptOut`; the webhook saved `OPTOUT` with no reason |
+| 003.12 | Passes | Both words, in any case, alone or in a sentence, and before a handoff word; `optouts` is still an ordinary message |
+| 003.12 | Break: both added to the seven words | `Classify("OPTOUT") = OptOut`, and the webhook's test finds 1 opt-out recorded |
 
 ## Deviations
 

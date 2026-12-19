@@ -36,10 +36,15 @@ var optOutWords = map[string]bool{
 	"unsubscribe": true,
 }
 
+// runTogether are opt-outs written without their space. They aren't among the seven words, so
+// they opt no one out by themselves: a person decides.
+var runTogether = []string{"optout", "stopall"}
+
 // Classify labels text. It is an opt-out when the whole message, ignoring case, spaces and
 // punctuation, is one of the opt-out words ("opt-out" and "Opt Out!" both count): "Cancel my order" may be a
-// request for help. A message that holds an opt-out word among others is a possible opt-out,
-// whatever else it asks for: an AI reply to someone who asked to stop is the worse mistake.
+// request for help. A message that holds an opt-out word among others, or one run together
+// ("optout"), is a possible opt-out, whatever else it asks for: an AI reply to someone who
+// asked to stop is the worse mistake.
 // Otherwise it is a handoff when one of the brand's handoff words or phrases appears in it as
 // whole words.
 func Classify(text string, handoffWords []string) Intent {
@@ -52,6 +57,11 @@ func Classify(text string, handoffWords []string) Intent {
 	}
 	for phrase := range optOutWords {
 		if contains(words, split(phrase)) {
+			return PossibleOptOut
+		}
+	}
+	for _, word := range runTogether {
+		if contains(words, []string{word}) {
 			return PossibleOptOut
 		}
 	}

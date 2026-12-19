@@ -6,6 +6,9 @@ Date: 2026-12-19
 
 Accepted
 
+Updated 2026-12-19: `optout` and `stopall`, written as one word, are held too. They aren't added to
+the seven words that opt a customer out, which come from the order and stay as they are.
+
 ## Context
 
 "Please stop texting me" isn't one of the seven opt-out words alone, so the AI answers it. The

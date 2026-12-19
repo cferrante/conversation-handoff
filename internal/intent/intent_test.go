@@ -34,9 +34,19 @@ func TestAnOptOutWordInsideASentenceIsAPossibleOptOut(t *testing.T) {
 	}
 }
 
+// Run together, "opt out" and "stop all" are no longer whole opt-out words. They are near
+// certain to be opt-outs, but aren't among the seven, so a person decides.
+func TestAnOptOutRunTogetherIsAPossibleOptOut(t *testing.T) {
+	for _, text := range []string{"OPTOUT", "StopAll", "stopall!", "please optout", "optout, agent"} {
+		if got := intent.Classify(text, defaultWords); got != intent.PossibleOptOut {
+			t.Errorf("Classify(%q) = %v, want PossibleOptOut", text, got)
+		}
+	}
+}
+
 func TestPartOfAnOptOutWordIsAnOrdinaryMessage(t *testing.T) {
 	for _, text := range []string{
-		"Are you open this weekend?", "I stopped by", "nonstop flights?", "cancellation policy?",
+		"Are you open this weekend?", "I stopped by", "nonstop flights?", "cancellation policy?", "any optouts?",
 		"can I opt for a window seat and walk out?", "", "   ", "!!!",
 	} {
 		if got := intent.Classify(text, defaultWords); got != intent.None {

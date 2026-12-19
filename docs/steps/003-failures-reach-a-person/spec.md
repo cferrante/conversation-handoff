@@ -6,6 +6,9 @@ Approved
 
 Once Approved, a change adds a line here: "Amended YYYY-MM-DD: what changed, and why".
 
+Amended 2026-12-19: `optout` and `stopall`, written as one word, are possible opt-outs too. They
+match none of the seven words, so the AI answered people who were almost certainly opting out.
+
 ## Outcome
 
 A message that keeps failing, or that may be an opt-out written in a sentence, moves its
@@ -22,7 +25,7 @@ answer from the AI. And a waiting conversation doesn't say why it waits.
 |---|---|
 | `handoffs` table | One row per message that sends its conversation to a person: the message, the reason (`asked`, `possible_opt_out` or `failed`), the error text when it failed, and the time. A message has at most one row, and the AI never answers a message that has one |
 | Handoff words | `agent`, or another of the brand's handoff words, now saves a row with reason `asked` in the transaction that moves the conversation to `waiting` |
-| Possible opt-outs | A message that contains one of the seven opt-out words as whole words, but isn't only that word, is held when it is saved: the webhook's transaction adds the row and moves the conversation to `waiting`. It isn't recorded as an opt-out; a person decides |
+| Possible opt-outs | A message that contains one of the seven opt-out words as whole words, but isn't only that word, or that contains `optout` or `stopall`, is held when it is saved: the webhook's transaction adds the row and moves the conversation to `waiting`. It isn't recorded as an opt-out; a person decides |
 | Failure limit | After five failed tries, one transaction saves a `failed` row and moves the conversation to `waiting`; then the job is marked done |
 | What counts as a failed try | A try that returns an error, or whose lease runs out before it finishes, because the worker crashed or was too slow. Each try counts once, in `jobs.failures`. A job handed back because its conversation was locked doesn't count, nor does one interrupted by an ordinary worker stop, which is handed back at once |
 | Waits between tries | After a returned error: 5 s, 15 s, 45 s, then 2 min 15 s. After a lease runs out: none, since the lease was the wait |
@@ -40,7 +43,7 @@ answer from the AI. And a waiting conversation doesn't say why it waits.
 |---|---|
 | A page for people, replying, closing a conversation so the AI answers again, and recording a confirmed opt-out | M4. Until then `make waiting` shows who waits, and nothing is sent to them |
 | Telling anyone that a conversation started waiting, the customer included | There is no one to notify until M4; the list has to be looked at |
-| Opt-outs that use none of the seven words ("don't text me again") | Telling these from other messages needs more than a word list. The AI still answers them |
+| Opt-outs that use none of these words ("don't text me again") | Telling these from other messages needs more than a word list. The AI still answers them |
 | Telling "when do you stop serving?" from an opt-out | Same. It goes to a person, which costs their time; missing a real opt-out costs more |
 | Trying a failed message again from the list | A person takes over the conversation instead |
 | Restarting a crashed worker | Whatever runs the worker does this; `make run` doesn't |
@@ -50,7 +53,7 @@ answer from the AI. And a waiting conversation doesn't say why it waits.
 | # | Given | When | Then |
 |---|---|---|---|
 | 1 | A conversation in `ai`, with a question still queued | The customer sends `please stop texting me` | Before the webhook answers `200`, the conversation is `waiting` and the message has a `possible_opt_out` row. No opt-out is recorded, and the AI answers neither message |
-| 2 | A conversation in `ai` | The customer sends, in separate cases, `STOP`; `When do you stop serving?`; `Are you open this weekend?` | The first is recorded as an opt-out, with no handoff; the second is held as a possible opt-out; the third gets an AI reply |
+| 2 | A conversation in `ai` | The customer sends, in separate cases, `STOP`; `When do you stop serving?`; `OPTOUT`; `Are you open this weekend?` | The first is recorded as an opt-out, with no handoff; the second and third are held as possible opt-outs; the last gets an AI reply |
 | 3 | A brand with the default handoff words | A message has both an opt-out word and a handoff word: `stop this and get me an agent` | It has one row, `possible_opt_out` |
 | 4 | A conversation in `ai` | The customer sends `agent` | The `asked` row and the move to `waiting` are saved together; if either can't be saved, neither is |
 | 5 | A conversation already in `waiting` | A message arrives for each reason in turn | Each gets its row; the state and its version don't change |

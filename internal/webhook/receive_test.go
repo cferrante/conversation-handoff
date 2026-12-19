@@ -316,7 +316,7 @@ func TestAPossibleOptOutIsHeldBeforeTheWebhookAnswers(t *testing.T) {
 	if s, v := state(); s != "ai" || v != 1 || count(t, db, "handoffs") != 0 {
 		t.Fatalf("an ordinary question: state %q version %d, %d handoffs; want ai, 1, none", s, v, count(t, db, "handoffs"))
 	}
-	for i, text := range []string{"please stop texting me", "stop this and get me an agent"} {
+	for i, text := range []string{"please stop texting me", "stop this and get me an agent", "OPTOUT"} {
 		id := fmt.Sprintf("SM-hold-%d", i)
 		for range 2 { // the provider retries the webhook
 			if code := signedPost(t, h, inbound(id, text)); code != http.StatusOK {
@@ -339,8 +339,8 @@ func TestAPossibleOptOutIsHeldBeforeTheWebhookAnswers(t *testing.T) {
 	if n := count(t, db, "opt_outs"); n != 0 {
 		t.Errorf("%d opt-outs recorded; want 0, a person decides", n)
 	}
-	if n := count(t, db, "jobs"); n != 3 {
-		t.Errorf("%d jobs; want one for each of the 3 messages", n)
+	if n := count(t, db, "jobs"); n != 4 {
+		t.Errorf("%d jobs; want one for each of the 4 messages", n)
 	}
 }
 
