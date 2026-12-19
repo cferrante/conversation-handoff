@@ -4,8 +4,9 @@ Two-way customer messaging where an AI agent answers first and hands the convers
 
 ## Status
 
-Works today, on Linux and Apple-chip Macs: one inbound text gets one reply, with opt-outs and a
-handoff to a person; `make run` plays a sample conversation. Not real yet: the AI is a stub, the
+Works today, on Linux and Apple-chip Macs: one inbound text gets one reply, with opt-outs. A
+customer who asks for a person, may be opting out, or whose message keeps failing is held for a
+person, with the reason. `make run` plays a sample conversation. Not real yet: the AI is a stub, the
 SMS provider is a local fake, and there is no page for the person who takes over.
 
 What is done, in progress and next: [docs/roadmap.md](docs/roadmap.md).
@@ -66,7 +67,25 @@ Sample conversation: a customer at +15551383827 texts Sample Brand at +15550199
   customer -> hello? is anyone there?
              saved; the AI stays quiet while the conversation waits for a person
 
-The provider sent 1 message in all, and nothing after "agent".
+A second customer, at +15551383828
+
+  customer -> please stop texting me
+             held for a person: it may be an opt-out, so the AI doesn't answer
+
+The provider sent 1 message in all: nothing after "agent", and nothing to the second customer.
+To see who waits for a person, and why: make waiting
+```
+
+Then list who waits for a person. After one run:
+
+```text
+$ make waiting
+2 conversations wait for a person, the longest wait first.
+
+1. +15551383827, Sample Brand
+   2026-12-19 14:55  asked for a person: "agent"
+2. +15551383828, Sample Brand
+   2026-12-19 14:55  may be an opt-out: "please stop texting me"
 ```
 
 The settings, each an environment variable:
@@ -75,7 +94,7 @@ The settings, each an environment variable:
 |---|---|
 | `API_PORT` | `8091` |
 | `FAKE_PROVIDER_PORT` | `8092` |
-| `DATABASE_URL` | `dbname=conversation_handoff`, over the local socket |
+| `DATABASE_URL` | `dbname=conversation_handoff`, over the local socket; `make waiting` reads it too |
 
 If Go or PostgreSQL is missing or Postgres isn't running, `make run` stops and names the
 command that fixes it.

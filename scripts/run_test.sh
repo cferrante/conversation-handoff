@@ -69,11 +69,21 @@ if DATABASE_URL="dbname=$db" API_PORT="$api_port" FAKE_PROVIDER_PORT="$provider_
 	expect "full run" "dropped: this message is already saved"
 	expect "full run" "the AI's reply, sent once"
 	expect "full run" "the conversation is now waiting"
-	expect "full run" 'The provider sent 1 message in all, and nothing after "agent".'
+	expect "full run" "held for a person: it may be an opt-out, so the AI doesn't answer"
+	expect "full run" 'The provider sent 1 message in all: nothing after "agent", and nothing to the second customer.'
+	expect "full run" "make waiting"
 	for port in "$api_port" "$provider_port"; do
 		[ "$(scripts/port-state "$port")" = free ] ||
 			fail "full run: port $port isn't free after the run"
 	done
+	# Step 003, criterion 19: both sample customers are then in the list, with their reasons.
+	if DATABASE_URL="dbname=$db" make --no-print-directory waiting >"$out" 2>&1; then
+		expect "make waiting" "2 conversations wait for a person"
+		expect "make waiting" 'asked for a person: "agent"'
+		expect "make waiting" 'may be an opt-out: "please stop texting me"'
+	else
+		fail "make waiting: exited non-zero"
+	fi
 else
 	fail "full run: exited non-zero"
 fi

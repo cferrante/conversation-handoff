@@ -60,6 +60,12 @@ func (r *Run) Play(ctx context.Context) error {
 	msg := func(n int, text string) webhook.Inbound {
 		return webhook.Inbound{ProviderMessageID: fmt.Sprintf("SM-%s-%d", run, n), From: customer, To: brandNumber, Body: text}
 	}
+	second := customer
+	for second == customer {
+		if second, err = randomNumber(); err != nil {
+			return err
+		}
+	}
 
 	fmt.Fprintf(r.Out, "Sample conversation: a customer at %s texts %s at %s\n\n", customer, brandName, brandNumber)
 
@@ -89,13 +95,8 @@ func (r *Run) Play(ctx context.Context) error {
 	if err := r.deliverAndWait(ctx, agent); err != nil {
 		return err
 	}
-	var state string
-	if err := r.DB.QueryRow(ctx, "select state from conversations where brand_id = $1 and customer_number = $2",
-		brandID, customer).Scan(&state); err != nil {
+	if err := r.wantWaiting(ctx, agent, "asked"); err != nil {
 		return err
-	}
-	if state != "waiting" {
-		return fmt.Errorf("after %q the conversation is %q; want waiting", agent.Body, state)
 	}
 	r.step("customer", agent.Body, "handed to a person: the conversation is now waiting")
 
@@ -105,16 +106,47 @@ func (r *Run) Play(ctx context.Context) error {
 	}
 	r.step("customer", later.Body, "saved; the AI stays quiet while the conversation waits for a person")
 
-	// Each job sends its reply before it is done, so once the last job is done, anything it
-	// would have sent has been sent.
-	all, err := r.sentTo(ctx, customer)
-	if err != nil {
+	fmt.Fprintf(r.Out, "\nA second customer, at %s\n\n", second)
+	stop := msg(4, "please stop texting me")
+	stop.From = second
+	if err := r.deliverAndWait(ctx, stop); err != nil {
 		return err
 	}
-	if len(all) != 1 {
-		return fmt.Errorf("the provider sent %d messages to the customer; want 1", len(all))
+	if err := r.wantWaiting(ctx, stop, "possible_opt_out"); err != nil {
+		return err
 	}
-	fmt.Fprintln(r.Out, "\nThe provider sent 1 message in all, and nothing after \"agent\".")
+	r.step("customer", stop.Body, "held for a person: it may be an opt-out, so the AI doesn't answer")
+
+	// Each job sends its reply before it is done, so once the last job is done, anything it
+	// would have sent has been sent.
+	for _, c := range []struct {
+		number string
+		want   int
+	}{{customer, 1}, {second, 0}} {
+		all, err := r.sentTo(ctx, c.number)
+		if err != nil {
+			return err
+		}
+		if len(all) != c.want {
+			return fmt.Errorf("the provider sent %d messages to %s; want %d", len(all), c.number, c.want)
+		}
+	}
+	fmt.Fprintln(r.Out, "\nThe provider sent 1 message in all: nothing after \"agent\", and nothing to the second customer.")
+	fmt.Fprintln(r.Out, "To see who waits for a person, and why: make waiting")
+	return nil
+}
+
+// wantWaiting checks that m sent its conversation to a person, for the given reason.
+func (r *Run) wantWaiting(ctx context.Context, m webhook.Inbound, reason string) error {
+	var state, got string
+	if err := r.DB.QueryRow(ctx, `select c.state, coalesce(h.reason, 'none') from messages m
+		join conversations c on c.id = m.conversation_id left join handoffs h on h.message_id = m.id
+		where m.provider_message_id = $1`, m.ProviderMessageID).Scan(&state, &got); err != nil {
+		return err
+	}
+	if state != "waiting" || got != reason {
+		return fmt.Errorf("after %q the conversation is %q with the reason %q; want waiting, %s", m.Body, state, got, reason)
+	}
 	return nil
 }
 

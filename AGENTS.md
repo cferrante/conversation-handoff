@@ -14,6 +14,7 @@ How work is done here: [CONTRIBUTING.md](CONTRIBUTING.md).
 - `make verify`: `verify-fast`, the full-history secret scan, workflow lint and any check
   `repo.mk` adds to `verify`. CI runs it; run it before a pull request. Checks this repo
   adds to `verify` are listed in their own bullet below.
+- `make run` plays a sample conversation; `make waiting` then lists who waits for a person.
 - This repo's own targets go in `repo.mk` (`REPO_CHECKS += <target>` adds one to
   `verify-fast`, `REPO_SHELL_FILES += <path>` lints another script); the `Makefile` holds
   only the common targets and isn't edited.
