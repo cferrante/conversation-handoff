@@ -24,6 +24,7 @@ How work is done here: [CONTRIBUTING.md](CONTRIBUTING.md).
 - `docs/steps/`: a folder per step: its spec, approved before any code, and its
   plan with checks, deviations and review outcomes.
 - `docs/decisions/`: one record per decision, never renumbered.
+- `docs/data-model.md`: the tables and how they link.
 - `.claude/rules/`: rules for some files only: `go.md` for Go code, `migrations.md` for the
   schema's migrations.
 

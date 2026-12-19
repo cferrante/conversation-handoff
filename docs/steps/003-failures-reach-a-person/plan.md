@@ -40,7 +40,7 @@ How the step is built, part by part, before any row.
 
 | ID | Work | Test that must fail first | Done when | Status |
 |---|---|---|---|---|
-| 003.1 | `docs/data-model.md` with today's eight tables, linked from `docs/decisions.md` and `AGENTS.md`; the migrations rule says it changes with each migration | None: documents only. Its tables and columns are compared with a migrated database | Every table and column matches, `schema_migrations` aside | Not started |
+| 003.1 | `docs/data-model.md` with today's eight tables, linked from `docs/decisions.md` and `AGENTS.md`; the migrations rule says it changes with each migration | None: documents only. Its tables and columns are compared with a migrated database | Every table and column matches, `schema_migrations` aside | ✅ |
 | 003.2 | Customer numbers in E.164 format: the webhook's check, and a migration for the database's | `(555) 0100` is saved today; the database accepts it too | Criterion 15; criterion 17 for a bad number | Not started |
 | 003.3 | A zero byte in a message no longer stops it being saved | A message with one gets `503` | Criterion 16; in an id or the brand's number it gets `400` | Not started |
 | 003.4 | The `handoffs` table and `internal/handoff`; a handoff word saves its row; a message with a row is left alone | `agent` leaves no row; its job run again after a hand-back moves the conversation to `waiting` again | Criteria 4 and 6, and 5 for `asked` | Not started |
@@ -60,6 +60,7 @@ problem was found goes in the commit body, not here.
 
 | ID | Check | Result |
 |---|---|---|
+| 003.1 | Passes | Compared with a database built from the three migrations: all 51 columns of the 8 tables match, name and type |
 
 ## Deviations
 

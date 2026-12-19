@@ -34,6 +34,8 @@ Each number matches a box in the diagram.
 | 5 | AI | • behind an interface; a stub for now<br>• asked by the worker, which passes its reply to the sender |
 | 6 | Sender | • every reply leaves through it<br>• re-checks the opt-out list and the conversation state just before sending<br>• records each reply in Postgres before calling the provider, and the provider's confirmation after<br>• keys each reply by the inbound message id, so a redelivered job sends nothing new |
 
+The tables and how they link: [data-model.md](data-model.md).
+
 ## Top ten
 
 The decisions a new reader most needs, most important first. Each links its record.
