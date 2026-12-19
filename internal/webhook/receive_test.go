@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -176,6 +177,38 @@ func TestMalformedOrUnroutableMessagesAreRefused(t *testing.T) {
 	}
 	if m := count(t, db, "messages"); m != 0 {
 		t.Fatalf("messages %d after refused requests; want 0", m)
+	}
+}
+
+// Opt-outs and replies are matched by the customer's number, so one number must always be
+// written one way. A brand may send from a short code, which isn't in that format.
+func TestACustomerNumberMustBeInE164Format(t *testing.T) {
+	db, h := setup(t)
+	if _, err := db.Exec(context.Background(), `insert into brand_numbers (number, tenant_id, brand_id)
+		select '55501', tenant_id, brand_id from brand_numbers`); err != nil {
+		t.Fatal(err)
+	}
+	from := func(id, number string) string {
+		return fmt.Sprintf(`{"provider_message_id":%q,"from":%q,"to":"55501","body":"hi"}`, id, number)
+	}
+	for i, number := range []string{
+		"(555) 0100", "15550100", "+05550100", "+1", "+1234567890123456", "+1555 0100", "+15550100\n", "55501",
+	} {
+		body := from(fmt.Sprintf("SM-bad-%d", i), number)
+		w := post(t, h, body, webhook.Sign(secret, []byte(body)))
+		if w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), "E.164") {
+			t.Errorf("from %q: %d %q; want 422 naming the E.164 format", number, w.Code, w.Body.String())
+		}
+	}
+	for _, table := range []string{"conversations", "messages", "jobs"} {
+		if n := count(t, db, table); n != 0 {
+			t.Errorf("%s: %d after refused numbers; want 0", table, n)
+		}
+	}
+	for i, number := range []string{"+15550100", "+12", "+123456789012345"} {
+		if code := signedPost(t, h, from(fmt.Sprintf("SM-ok-%d", i), number)); code != http.StatusOK {
+			t.Errorf("from %q to a short code: %d; want 200", number, code)
+		}
 	}
 }
 

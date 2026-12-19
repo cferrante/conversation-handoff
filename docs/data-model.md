@@ -37,7 +37,7 @@ erDiagram
         uuid id PK
         uuid tenant_id FK
         uuid brand_id FK
-        text customer_number "unique per brand"
+        text customer_number "E.164 format, unique per brand"
         text state "ai or waiting"
         bigint version "rises when the state changes"
         timestamptz created_at

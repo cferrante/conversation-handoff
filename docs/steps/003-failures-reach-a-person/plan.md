@@ -41,7 +41,7 @@ How the step is built, part by part, before any row.
 | ID | Work | Test that must fail first | Done when | Status |
 |---|---|---|---|---|
 | 003.1 | `docs/data-model.md` with today's eight tables, linked from `docs/decisions.md` and `AGENTS.md`; the migrations rule says it changes with each migration | None: documents only. Its tables and columns are compared with a migrated database | Every table and column matches, `schema_migrations` aside | ✅ |
-| 003.2 | Customer numbers in E.164 format: the webhook's check, and a migration for the database's | `(555) 0100` is saved today; the database accepts it too | Criterion 15; criterion 17 for a bad number | Not started |
+| 003.2 | Customer numbers in E.164 format: the webhook's check, and a migration for the database's | `(555) 0100` is saved today; the database accepts it too | Criterion 15; criterion 17 for a bad number | ✅ |
 | 003.3 | A zero byte in a message no longer stops it being saved | A message with one gets `503` | Criterion 16; in an id or the brand's number it gets `400` | Not started |
 | 003.4 | The `handoffs` table and `internal/handoff`; a handoff word saves its row; a message with a row is left alone | `agent` leaves no row; its job run again after a hand-back moves the conversation to `waiting` again | Criteria 4 and 6, and 5 for `asked` | Not started |
 | 003.5 | Possible opt-outs held when saved | `please stop texting me` gets an AI reply, and so does the question queued ahead of it | Criteria 1, 2 and 3, and 5 for `possible_opt_out` | Not started |
@@ -61,6 +61,11 @@ problem was found goes in the commit body, not here.
 | ID | Check | Result |
 |---|---|---|
 | 003.1 | Passes | Compared with a database built from the three migrations: all 51 columns of the 8 tables match, name and type |
+| 003.2 | Failed first | The webhook answered `200` to all eight badly formed numbers and saved them; the database took all seven it was given; the upgrade went through with one stored |
+| 003.2 | Passes | The same tests with the check in both places; a brand with the short code `55501` still receives |
+| 003.2 | Passes | The queue's and the worker's tests, with phone numbers in place of uuids |
+| 003.2 | Break: the webhook's check removed | `from "(555) 0100": 503 "message not saved; retry"`: the database still refuses it, but the provider would retry |
+| 003.2 | Break: the database's check without its end anchor | `customer number "+1234567890123456": got <nil>`, and the same for a number ending in a newline |
 
 ## Deviations
 

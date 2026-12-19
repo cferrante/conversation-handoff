@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"regexp"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -30,6 +31,10 @@ type Receiver struct {
 	DB *pgxpool.Pool
 }
 
+// e164 is the format a customer's number must have; the database checks the same. A brand's
+// number isn't checked, since it may be a short code.
+var e164 = regexp.MustCompile(`^\+[1-9][0-9]{1,14}$`)
+
 var errUnknownNumber = errors.New("no brand sends from this number")
 
 func (rc *Receiver) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -40,6 +45,11 @@ func (rc *Receiver) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if in.ProviderMessageID == "" || in.From == "" || in.To == "" {
 		http.Error(w, "provider_message_id, from and to are required", http.StatusBadRequest)
+		return
+	}
+	if !e164.MatchString(in.From) {
+		slog.Warn("webhook: refused, the sender's number isn't in E.164 format", "provider_message_id", in.ProviderMessageID)
+		http.Error(w, "from is not a phone number in E.164 format, such as +15550100", http.StatusUnprocessableEntity)
 		return
 	}
 

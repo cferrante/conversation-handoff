@@ -3,6 +3,7 @@ package worker_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -53,7 +54,7 @@ func (f *fixture) queueMessage(t *testing.T, conv uuid.UUID) {
 	t.Helper()
 	if !f.conversations[conv] {
 		f.exec(t, "insert into conversations (id, tenant_id, brand_id, customer_number) values ($1, $2, $3, $4)",
-			conv, f.tenant, f.brand, conv.String())
+			conv, f.tenant, f.brand, fmt.Sprintf("+1555%07d", len(f.conversations)))
 		f.conversations[conv] = true
 	}
 	msg := uuid.Must(uuid.NewV7())
