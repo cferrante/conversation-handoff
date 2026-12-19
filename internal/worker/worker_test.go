@@ -497,3 +497,35 @@ func TestAJobThatCouldNotBeTriedIsNotAFailure(t *testing.T) {
 		t.Errorf("%d tries, %d failures; want 0 and 0", len(w.tries), f.failures(t))
 	}
 }
+
+// claimThenStop commits a claim just as its worker is stopped, so the worker may never see it.
+type claimThenStop struct {
+	queue.Queue
+	stop func()
+}
+
+func (q claimThenStop) Claim(ctx context.Context, lease time.Duration) (queue.Job, bool, error) {
+	job, ok, err := q.Queue.Claim(context.WithoutCancel(ctx), lease)
+	q.stop()
+	if ctx.Err() != nil {
+		return queue.Job{}, false, ctx.Err()
+	}
+	return job, ok, err
+}
+
+func TestAStopDuringTheClaimIsNotAFailure(t *testing.T) {
+	f := newFixture(t)
+	f.queueMessage(t, uuid.Must(uuid.NewV7()))
+	w := newFailing(f)
+	q := w.Queue
+	for range 6 {
+		ctx, stop := context.WithCancel(context.Background())
+		w.Queue = claimThenStop{q, stop}
+		_, _ = w.RunOnce(ctx)
+		stop()
+	}
+	job, ok, err := q.Claim(context.Background(), time.Minute)
+	if err != nil || !ok || job.Failures != 0 || len(w.tries) != 0 {
+		t.Errorf("after 6 stops during a claim: claimable %v (%v), %d failures, %d tries; want true, 0, 0", ok, err, job.Failures, len(w.tries))
+	}
+}

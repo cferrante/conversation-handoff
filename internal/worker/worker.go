@@ -46,6 +46,9 @@ func LockKey(conversation uuid.UUID) int64 {
 	return int64(binary.BigEndian.Uint64(h.Sum(nil)))
 }
 
+// reportTimeout limits a claim, and saving what became of a job: both outlive a stop.
+const reportTimeout = 5 * time.Second
+
 // TryError is one failed try of a message.
 type TryError struct {
 	Job, Message uuid.UUID
@@ -69,9 +72,19 @@ var errNoResult = errors.New("the last try's result was never saved: the worker 
 // block its conversation. A job claimed with its tries already used up, because the worker
 // crashed on the last one or giving up failed, is given up without being handled.
 func (w *Worker) RunOnce(ctx context.Context) (worked bool, err error) {
-	job, ok, err := w.Queue.Claim(ctx, w.Lease)
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	// The claim outlives a stop: cancelled half-way it could be saved without this worker
+	// knowing, and the job would stay leased and count as a crash.
+	claimCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), reportTimeout)
+	job, ok, err := w.Queue.Claim(claimCtx, w.Lease)
+	cancel()
 	if err != nil || !ok {
 		return false, err
+	}
+	if err := ctx.Err(); err != nil {
+		return true, errors.Join(err, w.handBack(ctx, job))
 	}
 
 	// A session advisory lock belongs to one connection, so the lock, the work and the unlock
@@ -147,7 +160,7 @@ func (w *Worker) handBack(ctx context.Context, job queue.Job) error {
 // claimed again and will be handled again, which is harmless, since delivery is at least once
 // and a reply or a handoff is saved once per message.
 func (w *Worker) report(ctx context.Context, job queue.Job, save func(context.Context) error) error {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), reportTimeout)
 	defer cancel()
 	err := save(ctx)
 	if errors.Is(err, queue.ErrLeaseLost) {
