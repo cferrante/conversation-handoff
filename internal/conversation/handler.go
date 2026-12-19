@@ -73,6 +73,10 @@ func (h *Handler) Handle(ctx context.Context, job queue.Job) error {
 			select tenant_id, brand_id, customer_number from conversations where id = $1
 			on conflict do nothing`, job.ConversationID)
 		return err
+	case intent.PossibleOptOut:
+		// The webhook holds these when it saves them, so this is only for a message saved
+		// before it did.
+		return handoff.Save(ctx, h.DB, job.MessageID, handoff.PossibleOptOut)
 	case intent.Handoff:
 		return handoff.Save(ctx, h.DB, job.MessageID, handoff.Asked)
 	}

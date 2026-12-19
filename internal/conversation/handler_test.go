@@ -290,3 +290,16 @@ func TestAQuestionThatFailedIsNotAnsweredLater(t *testing.T) {
 		t.Errorf("AI calls %d, replies %d for a message a person has; want 0", f.ai.calls, len(f.sender.sent))
 	}
 }
+
+// A message saved before possible opt-outs were held has no row when its job runs, so the
+// worker holds it then.
+func TestAPossibleOptOutWithoutARowIsHeldByTheWorker(t *testing.T) {
+	f := newFixture(t, nil)
+	msg := f.receive(firstNumber, "please stop texting me")
+	if r := f.reason(msg); r != "possible_opt_out" {
+		t.Errorf("reason %q; want possible_opt_out", r)
+	}
+	if s, _ := f.state(); s != "waiting" || f.ai.calls != 0 {
+		t.Errorf("state %q, AI calls %d; want waiting, 0", s, f.ai.calls)
+	}
+}

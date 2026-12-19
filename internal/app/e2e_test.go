@@ -2,8 +2,10 @@ package app_test
 
 import (
 	"context"
+	"fmt"
 	"net/http/httptest"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -125,8 +127,111 @@ func TestAStopStopsTheReplyToAQuestionQueuedAheadOfIt(t *testing.T) {
 	}
 }
 
+// system is the API and a fake provider over a fresh database with one brand.
+func system(t *testing.T) (db *pgxpool.Pool, fake *fakeprovider.Server, providerURL string, deliver func(id, from, text string)) {
+	t.Helper()
+	ctx := context.Background()
+	db = testdb.Migrated(t)
+	tenant, brand := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
+	for _, q := range []struct {
+		sql  string
+		args []any
+	}{
+		{"insert into tenants (id, name) values ($1, 'a tenant')", []any{tenant}},
+		{"insert into brands (id, tenant_id, name) values ($1, $2, 'a brand')", []any{brand, tenant}},
+		{"insert into brand_numbers (number, tenant_id, brand_id) values ($1, $2, $3)", []any{brandNumber, tenant, brand}},
+	} {
+		if _, err := db.Exec(ctx, q.sql, q.args...); err != nil {
+			t.Fatalf("%s: %v", q.sql, err)
+		}
+	}
+	secret := []byte("a-test-secret")
+	fake = fakeprovider.New()
+	provider := httptest.NewServer(fake)
+	t.Cleanup(provider.Close)
+	api := httptest.NewServer(app.API(db, secret))
+	t.Cleanup(api.Close)
+	return db, fake, provider.URL, func(id, from, text string) {
+		t.Helper()
+		m := webhook.Inbound{ProviderMessageID: id, From: from, To: brandNumber, Body: text}
+		if err := fakeprovider.Deliver(ctx, api.URL+"/webhook", secret, m); err != nil {
+			t.Errorf("deliver %s: %v", id, err)
+		}
+	}
+}
+
+// A possible opt-out stops the reply to a question queued ahead of it, and stays held even if
+// a person gives the conversation back to the AI before its job runs. A customer whose words
+// only look like one still gets an answer.
+func TestAPossibleOptOutIsNeverAnsweredByTheAI(t *testing.T) {
+	db, fake, providerURL, deliver := system(t)
+	const other = "+15550101"
+	deliver("SM-1", customer, "What are your hours?")
+	deliver("SM-2", customer, "please stop texting me")
+	deliver("SM-3", other, "Are you open this weekend?")
+	drain(t, db, []*worker.Worker{app.Worker(db, providerURL)})
+	if sent := fake.Sent(); len(sent) != 1 || sent[0].To != other {
+		t.Fatalf("sent %+v; want one reply, to the weekend question", sent)
+	}
+
+	const third = "+15550102"
+	deliver("SM-4", third, "stop it now")
+	if _, err := db.Exec(context.Background(), "update conversations set state = 'ai', version = version + 1 where customer_number = $1", third); err != nil {
+		t.Fatal(err)
+	}
+	drain(t, db, []*worker.Worker{app.Worker(db, providerURL)})
+	if sent := fake.Sent(); len(sent) != 1 {
+		t.Fatalf("sent %+v; want nothing more, the held message is a person's to answer", sent)
+	}
+}
+
+// The webhook saves possible opt-outs while workers save requests for a person in the same
+// conversations. Neither may fail or block the other, and every reason is kept.
+func TestHandoffsFromTheWebhookAndAWorkerAtOnce(t *testing.T) {
+	db, _, providerURL, deliver := system(t)
+	const conversations, rounds = 4, 10
+	var posting sync.WaitGroup
+	for c := range conversations {
+		posting.Add(1)
+		go func() {
+			defer posting.Done()
+			from := fmt.Sprintf("+1555020%d", c)
+			for r := range rounds {
+				deliver(fmt.Sprintf("SM-%d-%d-agent", c, r), from, "agent")
+				deliver(fmt.Sprintf("SM-%d-%d-stop", c, r), from, "please stop this")
+			}
+		}()
+	}
+	var posted atomic.Bool
+	go func() { posting.Wait(); posted.Store(true) }()
+	drainAfter(t, db, []*worker.Worker{app.Worker(db, providerURL), app.Worker(db, providerURL)}, posted.Load)
+	posting.Wait()
+	for _, reason := range []string{"asked", "possible_opt_out"} {
+		var n int
+		if err := db.QueryRow(context.Background(), "select count(*) from handoffs where reason = $1", reason).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		if n != conversations*rounds {
+			t.Errorf("%d handoffs with the reason %s; want %d", n, reason, conversations*rounds)
+		}
+	}
+	var moved int
+	if err := db.QueryRow(context.Background(), "select count(*) from conversations where state = 'waiting' and version = 2").Scan(&moved); err != nil {
+		t.Fatal(err)
+	}
+	if moved != conversations {
+		t.Errorf("%d conversations moved to waiting exactly once; want %d", moved, conversations)
+	}
+}
+
 // drain runs the workers until no job is pending, or fails after ten seconds.
 func drain(t *testing.T, db *pgxpool.Pool, workers []*worker.Worker) {
+	t.Helper()
+	drainAfter(t, db, workers, func() bool { return true })
+}
+
+// drainAfter is drain for messages still arriving: it also waits until posted is true.
+func drainAfter(t *testing.T, db *pgxpool.Pool, workers []*worker.Worker, posted func() bool) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -154,7 +259,7 @@ func drain(t *testing.T, db *pgxpool.Pool, workers []*worker.Worker) {
 		}
 		return n
 	}
-	for ctx.Err() == nil && pending() > 0 {
+	for ctx.Err() == nil && (!posted() || pending() > 0) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	cancel()

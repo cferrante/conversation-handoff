@@ -19,15 +19,28 @@ func TestOptOutIsTheWholeMessage(t *testing.T) {
 	}
 }
 
-// Messages that contain an opt-out word but aren't one: a customer asking for help must not
-// be opted out. Sentences like "STOP please" are left for a later intent step.
-func TestAnOptOutWordInsideASentenceIsNotAnOptOut(t *testing.T) {
+// A sentence that holds an opt-out word may be an opt-out or a request for help; the words
+// can't tell which, so it is neither opted out nor answered by the AI. That holds even when
+// it also asks for a person.
+func TestAnOptOutWordInsideASentenceIsAPossibleOptOut(t *testing.T) {
 	for _, text := range []string{
-		"Cancel my order", "I can't stop laughing", "stop please", "stopped", "end date on my plan?",
-		"", "   ", "!!!",
+		"please stop texting me", "stop please", "Cancel my order", "I can't stop laughing",
+		"end date on my plan?", "I want to opt out of this", "opt-out now", "STOP STOP",
+		"stop this and get me an agent", "agent, cancel it",
 	} {
-		if got := intent.Classify(text, defaultWords); got == intent.OptOut {
-			t.Errorf("Classify(%q) = OptOut, want not an opt-out", text)
+		if got := intent.Classify(text, defaultWords); got != intent.PossibleOptOut {
+			t.Errorf("Classify(%q) = %v, want PossibleOptOut", text, got)
+		}
+	}
+}
+
+func TestPartOfAnOptOutWordIsAnOrdinaryMessage(t *testing.T) {
+	for _, text := range []string{
+		"Are you open this weekend?", "I stopped by", "nonstop flights?", "cancellation policy?",
+		"can I opt for a window seat and walk out?", "", "   ", "!!!",
+	} {
+		if got := intent.Classify(text, defaultWords); got != intent.None {
+			t.Errorf("Classify(%q) = %v, want None", text, got)
 		}
 	}
 }

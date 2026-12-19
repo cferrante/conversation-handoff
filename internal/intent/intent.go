@@ -11,15 +11,18 @@ import (
 type Intent int
 
 const (
-	None    Intent = iota // an ordinary message
-	OptOut                // stop all messages from this brand
-	Handoff               // talk to a person
+	None           Intent = iota // an ordinary message
+	OptOut                       // stop all messages from this brand
+	PossibleOptOut               // holds an opt-out word, so it may be one; a person decides
+	Handoff                      // talk to a person
 )
 
 func (i Intent) String() string {
 	switch i {
 	case OptOut:
 		return "OptOut"
+	case PossibleOptOut:
+		return "PossibleOptOut"
 	case Handoff:
 		return "Handoff"
 	}
@@ -34,9 +37,11 @@ var optOutWords = map[string]bool{
 }
 
 // Classify labels text. It is an opt-out when the whole message, ignoring case, spaces and
-// punctuation, is one of the opt-out words ("opt-out" and "Opt Out!" both count): "Cancel my order" is a request for
-// help, not an opt-out. Otherwise it is a handoff when one of the brand's handoff words or
-// phrases appears in it as whole words.
+// punctuation, is one of the opt-out words ("opt-out" and "Opt Out!" both count): "Cancel my order" may be a
+// request for help. A message that holds an opt-out word among others is a possible opt-out,
+// whatever else it asks for: an AI reply to someone who asked to stop is the worse mistake.
+// Otherwise it is a handoff when one of the brand's handoff words or phrases appears in it as
+// whole words.
 func Classify(text string, handoffWords []string) Intent {
 	words := split(text)
 	if len(words) == 0 {
@@ -44,6 +49,11 @@ func Classify(text string, handoffWords []string) Intent {
 	}
 	if optOutWords[strings.Join(words, " ")] {
 		return OptOut
+	}
+	for phrase := range optOutWords {
+		if contains(words, split(phrase)) {
+			return PossibleOptOut
+		}
 	}
 	for _, phrase := range handoffWords {
 		if p := split(phrase); len(p) > 0 && contains(words, p) {

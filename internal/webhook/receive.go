@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/cferrante/conversation-handoff/internal/handoff"
 	"github.com/cferrante/conversation-handoff/internal/intent"
 )
 
@@ -108,10 +109,17 @@ func save(ctx context.Context, tx pgx.Tx, in Inbound) error {
 	}
 	// An opt-out takes effect when it is received: recorded here, before the "OK", the
 	// sender's last check sees it for every reply not yet sent, including replies to
-	// messages queued ahead of it (decision 005). Handoffs stay in order, in the worker.
-	if intent.Classify(in.Body, nil) == intent.OptOut {
+	// messages queued ahead of it (decision 005). A possible opt-out is held for a person
+	// here for the same reason (decision 008). A request for a person stays in order with the
+	// other messages, in the worker, so the brand's handoff words aren't needed here.
+	switch intent.Classify(in.Body, nil) {
+	case intent.OptOut:
 		if _, err := tx.Exec(ctx, `insert into opt_outs (tenant_id, brand_id, customer_number)
 			values ($1, $2, $3) on conflict do nothing`, tenant, brand, in.From); err != nil {
+			return err
+		}
+	case intent.PossibleOptOut:
+		if err := handoff.Save(ctx, tx, msg, handoff.PossibleOptOut); err != nil {
 			return err
 		}
 	}

@@ -298,3 +298,67 @@ func TestAnOptOutIsRecordedBeforeTheWebhookAnswers(t *testing.T) {
 		t.Fatalf("opt-out recorded for %q; want +15550100", customer)
 	}
 }
+
+// A message that may be an opt-out is held for a person before the provider hears "OK", so
+// the reply to a question queued ahead of it is dropped too. It isn't recorded as an opt-out.
+func TestAPossibleOptOutIsHeldBeforeTheWebhookAnswers(t *testing.T) {
+	db, h := setup(t)
+	state := func() (s string, v int64) {
+		t.Helper()
+		if err := db.QueryRow(context.Background(), "select state, version from conversations").Scan(&s, &v); err != nil {
+			t.Fatal(err)
+		}
+		return s, v
+	}
+	if code := signedPost(t, h, inbound("SM-1", "Are you open this weekend?")); code != http.StatusOK {
+		t.Fatalf("question: %d", code)
+	}
+	if s, v := state(); s != "ai" || v != 1 || count(t, db, "handoffs") != 0 {
+		t.Fatalf("an ordinary question: state %q version %d, %d handoffs; want ai, 1, none", s, v, count(t, db, "handoffs"))
+	}
+	for i, text := range []string{"please stop texting me", "stop this and get me an agent"} {
+		id := fmt.Sprintf("SM-hold-%d", i)
+		for range 2 { // the provider retries the webhook
+			if code := signedPost(t, h, inbound(id, text)); code != http.StatusOK {
+				t.Fatalf("%q: %d", text, code)
+			}
+		}
+		var reason string
+		if err := db.QueryRow(context.Background(), `select coalesce((select h.reason from handoffs h
+			join messages m on m.id = h.message_id where m.provider_message_id = $1), '')`, id).Scan(&reason); err != nil {
+			t.Fatal(err)
+		}
+		if reason != "possible_opt_out" {
+			t.Errorf("%q has the reason %q when the webhook answered; want possible_opt_out", text, reason)
+		}
+		// The second finds the conversation waiting: its reason is kept, the state stays.
+		if s, v := state(); s != "waiting" || v != 2 {
+			t.Errorf("after %q: state %q version %d; want waiting, 2", text, s, v)
+		}
+	}
+	if n := count(t, db, "opt_outs"); n != 0 {
+		t.Errorf("%d opt-outs recorded; want 0, a person decides", n)
+	}
+	if n := count(t, db, "jobs"); n != 3 {
+		t.Errorf("%d jobs; want one for each of the 3 messages", n)
+	}
+}
+
+// If the handoff can't be saved, neither is the message: the provider is told to retry.
+func TestAMessageIsNotSavedWithoutItsHandoff(t *testing.T) {
+	db, h := setup(t)
+	for _, sql := range []string{
+		`create function refuse() returns trigger language plpgsql as $$ begin raise exception 'refused by the test'; end $$`,
+		"create trigger refuse before insert on handoffs for each row execute function refuse()",
+	} {
+		if _, err := db.Exec(context.Background(), sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if code := signedPost(t, h, inbound("SM-1", "please stop texting me")); code < 500 {
+		t.Errorf("status = %d, want 5xx", code)
+	}
+	if m, j := count(t, db, "messages"), count(t, db, "jobs"); m != 0 || j != 0 {
+		t.Errorf("messages %d, jobs %d; want 0", m, j)
+	}
+}
