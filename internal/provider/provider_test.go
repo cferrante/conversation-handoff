@@ -8,7 +8,9 @@ import (
 	"net/http/httptest"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/cferrante/conversation-handoff/internal/provider"
 )
@@ -58,5 +60,62 @@ func TestASendCarriesItsKeyAndMessage(t *testing.T) {
 	if got.method != http.MethodPost || got.path != "/messages" || got.idempotency != m.Key || got.body != want {
 		t.Fatalf("got %s %s with idempotency %q and body %s; want POST /messages with %q and %s",
 			got.method, got.path, got.idempotency, got.body, m.Key, want)
+	}
+}
+
+// A redirect is not an acceptance. Followed, it would turn the send into a GET of another page,
+// whose 200 would be taken as the provider's confirmation.
+func TestARedirectIsNotAConfirmedSend(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.Handle("POST /messages", http.RedirectHandler("/login", http.StatusFound))
+	var followed atomic.Bool
+	mux.HandleFunc("/login", func(http.ResponseWriter, *http.Request) { followed.Store(true) })
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	err := (&provider.HTTPClient{BaseURL: srv.URL}).Send(context.Background(), provider.Message{Key: "k"})
+	var answer *provider.AnswerError
+	if !errors.As(err, &answer) || answer.Status != http.StatusFound || followed.Load() {
+		t.Errorf("a redirected send: error %v, followed %v; want an error with the status 302, not followed", err, followed.Load())
+	}
+}
+
+// Go's own errors quote what the provider sent: a Location it can't parse, or an answer that
+// isn't HTTP. The quote is kept for the handoff and stays out of the error's text.
+func TestAnUnreadableAnswerIsNotQuotedInTheError(t *testing.T) {
+	for name, raw := range map[string]string{
+		"a bad Location": "HTTP/1.1 302 Found\r\nLocation: http://[my card is 4111\r\nContent-Length: 0\r\n\r\n",
+		"a Location":     "HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:1/?text=4111\r\nContent-Length: 0\r\n\r\n",
+		"not HTTP":       "my card is 4111\r\n\r\n",
+	} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			conn, _, err := http.NewResponseController(w).Hijack()
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			_, _ = io.WriteString(conn, raw)
+			_ = conn.Close()
+		}))
+		err := (&provider.HTTPClient{BaseURL: srv.URL}).Send(context.Background(), provider.Message{Key: "k"})
+		srv.Close()
+		if err == nil || strings.Contains(err.Error(), "4111") {
+			t.Errorf("%s: error %v; want one that doesn't quote the answer", name, err)
+		}
+	}
+}
+
+// The handoff keeps 500 characters, and a character can take four bytes.
+func TestEnoughOfALongAnswerIsRead(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, strings.Repeat("\U0001F600", 600), http.StatusBadGateway)
+	}))
+	defer srv.Close()
+	err := (&provider.HTTPClient{BaseURL: srv.URL}).Send(context.Background(), provider.Message{Key: "k"})
+	var answer *provider.AnswerError
+	if !errors.As(err, &answer) {
+		t.Fatal(err)
+	}
+	if n := utf8.RuneCountInString(answer.Answer); n < 500 {
+		t.Errorf("%d characters of the answer were read; want at least 500", n)
 	}
 }

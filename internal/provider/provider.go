@@ -5,8 +5,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"time"
 )
@@ -40,6 +42,35 @@ func (e *AnswerError) Error() string {
 // Detail is what the provider answered. It must not be logged.
 func (e *AnswerError) Detail() string { return e.Answer }
 
+// NoAnswerError is a send that got no answer, or one that isn't readable HTTP. Go's own error
+// can quote what the provider sent, so, as in AnswerError, only its Detail holds it.
+type NoAnswerError struct {
+	reason string
+	err    error
+}
+
+func (e *NoAnswerError) Error() string { return "provider: send: " + e.reason }
+func (e *NoAnswerError) Unwrap() error { return e.err }
+
+// Detail is the whole error. It must not be logged.
+func (e *NoAnswerError) Detail() string { return e.err.Error() }
+
+func noAnswer(err error) error {
+	var timeout interface{ Timeout() bool }
+	var network *net.OpError
+	switch {
+	case errors.As(err, &timeout) && timeout.Timeout():
+		return &NoAnswerError{"no answer in time", err}
+	case errors.As(err, &network): // refused, reset, unreachable: it quotes only an address
+		return &NoAnswerError{network.Error(), err}
+	}
+	return &NoAnswerError{"the answer couldn't be read", err}
+}
+
+// maxAnswer is how many bytes of a refusal are read: more than the 500 characters a handoff
+// keeps, at up to four bytes each.
+const maxAnswer = 4096
+
 // IdempotencyHeader carries the message's key.
 const IdempotencyHeader = "Idempotency-Key"
 
@@ -60,17 +91,20 @@ func (c *HTTPClient) Send(ctx context.Context, m Message) error {
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set(IdempotencyHeader, m.Key)
-	hc := c.HTTP
-	if hc == nil {
-		hc = &http.Client{Timeout: 10 * time.Second}
+	hc := http.Client{Timeout: 10 * time.Second}
+	if c.HTTP != nil {
+		hc = *c.HTTP
 	}
+	// A redirect isn't followed: that would fetch another page instead of sending the message,
+	// and take its 200 for the provider's confirmation.
+	hc.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	resp, err := hc.Do(req)
 	if err != nil {
-		return fmt.Errorf("provider: send: %w", err)
+		return noAnswer(err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode/100 != 2 {
-		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		msg, _ := io.ReadAll(io.LimitReader(resp.Body, maxAnswer))
 		return &AnswerError{Status: resp.StatusCode, Answer: string(bytes.TrimSpace(msg))}
 	}
 	return nil
