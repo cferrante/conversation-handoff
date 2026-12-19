@@ -4,14 +4,11 @@ Two-way customer messaging where an AI agent answers first and hands the convers
 
 ## Status
 
-- **Built:** [step 001, thin path](docs/steps/001-thin-path/): one inbound text to one
-  reply, with no lost message, no duplicate reply and no AI reply after a handoff, behind a
-  signed webhook, with opt-outs and a handoff to a person. The SMS provider is a local fake
-  and the AI a stub; `make run` plays a sample conversation.
-- **Built:** [step 002, Mac support](docs/steps/002-mac-support/): the same setup and checks on
-  an Apple-chip Mac.
-- **In progress:** nothing yet; step 003 is next.
-- **Planned:** the next steps and milestones in [docs/roadmap.md](docs/roadmap.md).
+Works today, on Linux and Apple-chip Macs: one inbound text gets one reply, with opt-outs and a
+handoff to a person; `make run` plays a sample conversation. Not real yet: the AI is a stub, the
+SMS provider is a local fake, and there is no page for the person who takes over.
+
+What is done, in progress and next: [docs/roadmap.md](docs/roadmap.md).
 
 ## Getting started
 
