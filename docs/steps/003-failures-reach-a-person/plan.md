@@ -46,7 +46,7 @@ How the step is built, part by part, before any row.
 | 003.4 | The `handoffs` table and `internal/handoff`; a handoff word saves its row; a message with a row is left alone | `agent` leaves no row; its job run again after a hand-back moves the conversation to `waiting` again | Criteria 4 and 6, and 5 for `asked` | ✅ |
 | 003.5 | Possible opt-outs held when saved | `please stop texting me` gets an AI reply, and so does the question queued ahead of it | Criteria 1, 2 and 3, and 5 for `possible_opt_out` | ✅ |
 | 003.6 | The queue counts failures: `Fail`, `held_until`, and leases that ran out; new cases in the contract suite | A lease that ran out leaves the count at zero; a job handed back keeps it at zero | The contract suite passes with the new cases; criterion 11 for the hand-backs | ✅ |
-| 003.7 | The provider's answer kept out of the logs | A failed send logs the customer's text | Criterion 14 for the logs | Not started |
+| 003.7 | The provider's answer kept out of the logs | A failed send logs the customer's text | Criterion 14 for the logs | ✅ |
 | 003.8 | The failure limit in the worker: the waits, the handoff, the check at claim, the ordinary stop | A message that always fails is still tried after the fifth time, and the next message never runs | Criteria 7 to 13, 14 for the saved error, and 5 for `failed` | Not started |
 | 003.9 | `make waiting` | The list leaves out a conversation with no row, and prints a control character as it is | Criterion 18, and 17 for a database with rows | Not started |
 | 003.10 | The sample's second customer, the README's sample output and `make waiting` in it | `make run` shows no held message | Criterion 19 | Not started |
@@ -86,6 +86,9 @@ problem was found goes in the commit body, not here.
 | 003.6 | Break: a hold stored as a lease, as before | `the claimed job has 1 failures; want 0: it was only handed back` |
 | 003.6 | Break: a lease that ran out not counted | `the claimed job has 0 failures; want 1: the first lease ran out` |
 | 003.6 | Break: `Fail` not counting | `the claimed job has 0 failures; want 1: it failed once` |
+| 003.7 | Failed first | `the log holds the provider's answer`, with the customer's text in it |
+| 003.7 | Passes | The log line says `answered 502 Bad Gateway` and nothing of the answer, which the error still carries for the handoff |
+| 003.7 | Break: the answer put back in the error's text | Both the provider's test and the log's fail: `want the status and not the provider's reason` |
 
 ## Deviations
 

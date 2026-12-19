@@ -2,9 +2,11 @@ package provider_test
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -12,7 +14,8 @@ import (
 )
 
 // The sender records a send as confirmed only when Send returns nil, so any answer but 2xx
-// must come back as an error, or a failed send would never be retried.
+// must come back as an error, or a failed send would never be retried. The provider's reason
+// can repeat the customer's text, so it is kept out of the error's own text, which gets logged.
 func TestAnAnswerOtherThan2xxIsAnError(t *testing.T) {
 	for _, code := range []int{http.StatusBadRequest, http.StatusTooManyRequests, http.StatusInternalServerError, http.StatusServiceUnavailable} {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -23,8 +26,14 @@ func TestAnAnswerOtherThan2xxIsAnError(t *testing.T) {
 		srv.Close()
 		if err == nil {
 			t.Errorf("answer %d: Send returned nil; want an error", code)
-		} else if !strings.Contains(err.Error(), "the provider's reason") {
-			t.Errorf("answer %d: error %q doesn't carry the provider's reason", code, err)
+			continue
+		}
+		var answer *provider.AnswerError
+		if !errors.As(err, &answer) || answer.Status != code || answer.Detail() != "the provider's reason" {
+			t.Errorf("answer %d: error %#v doesn't carry the status and the provider's reason", code, err)
+		}
+		if text := err.Error(); !strings.Contains(text, strconv.Itoa(code)) || strings.Contains(text, "reason") {
+			t.Errorf("answer %d: error text %q; want the status and not the provider's reason", code, text)
 		}
 	}
 }

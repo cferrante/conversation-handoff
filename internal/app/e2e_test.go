@@ -3,7 +3,10 @@ package app_test
 import (
 	"context"
 	"fmt"
+	"log/slog"
+	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -221,6 +224,61 @@ func TestHandoffsFromTheWebhookAndAWorkerAtOnce(t *testing.T) {
 	}
 	if moved != conversations {
 		t.Errorf("%d conversations moved to waiting exactly once; want %d", moved, conversations)
+	}
+}
+
+// captureLogs sends the program's log to a buffer until the test ends.
+func captureLogs(t *testing.T) *lockedBuffer {
+	t.Helper()
+	b := &lockedBuffer{}
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(b, nil)))
+	t.Cleanup(func() { slog.SetDefault(old) })
+	return b
+}
+
+type lockedBuffer struct {
+	mu sync.Mutex
+	b  strings.Builder
+}
+
+func (l *lockedBuffer) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(p)
+}
+
+func (l *lockedBuffer) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.String()
+}
+
+// A provider can repeat the customer's text in its answer. The log says that a send failed
+// and how, but never holds that answer.
+func TestAFailedSendLogsNoCustomerText(t *testing.T) {
+	db, _, _, deliver := system(t)
+	failing := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "can't answer the text: my card is 4111", http.StatusBadGateway)
+	}))
+	defer failing.Close()
+	logs := captureLogs(t)
+	deliver("SM-1", customer, "my card is 4111")
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	go func() {
+		for ctx.Err() == nil && !strings.Contains(logs.String(), "502") {
+			time.Sleep(5 * time.Millisecond)
+		}
+		cancel()
+	}()
+	app.RunWorker(ctx, app.Worker(db, failing.URL))
+	if got := logs.String(); !strings.Contains(got, "502") {
+		t.Errorf("the log doesn't say the provider answered 502:\n%s", got)
+	}
+	if got := logs.String(); strings.Contains(got, "4111") || strings.Contains(got, "can't answer") {
+		t.Errorf("the log holds the provider's answer:\n%s", got)
 	}
 }
 
