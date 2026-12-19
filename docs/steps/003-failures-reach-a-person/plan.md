@@ -48,7 +48,7 @@ How the step is built, part by part, before any row.
 | 003.6 | The queue counts failures: `Fail`, `held_until`, and leases that ran out; new cases in the contract suite | A lease that ran out leaves the count at zero; a job handed back keeps it at zero | The contract suite passes with the new cases; criterion 11 for the hand-backs | ✅ |
 | 003.7 | The provider's answer kept out of the logs | A failed send logs the customer's text | Criterion 14 for the logs | ✅ |
 | 003.8 | The failure limit in the worker: the waits, the handoff, the check at claim, the ordinary stop | A message that always fails is still tried after the fifth time, and the next message never runs | Criteria 7 to 13, 14 for the saved error, and 5 for `failed` | ✅ |
-| 003.9 | `make waiting` | The list leaves out a conversation with no row, and prints a control character as it is | Criterion 18, and 17 for a database with rows | Not started |
+| 003.9 | `make waiting` | The list leaves out a conversation with no row, and prints a control character as it is | Criterion 18, and 17 for a database with rows | ✅ |
 | 003.10 | The sample's second customer, the README's sample output and `make waiting` in it | `make run` shows no held message | Criterion 19 | Not started |
 | 003.11 | Close the step and M2: review in a fresh context, findings recorded, the README's Status and roadmap updated, `CHANGELOG.md` section 0.2.0 | None: documents only | Every finding has an outcome; `make verify` and the Mac check pass | Not started |
 
@@ -101,6 +101,14 @@ problem was found goes in the commit body, not here.
 | 003.8 | Break: always the first wait | `try 3 came 21.451289ms after the one before; want at least 40ms` |
 | 003.8 | Break: the job done though its handoff failed | `handled 5 times, given up 1 times, 0 pending; want 5, 3, 1` |
 | 003.8 | Break: a job left leased when it couldn't be tried | `worked false, error <nil>; want a claimed job and an error` |
+| 003.9 | Failed first | Against an empty list: nothing printed for any case, and no error for a database that is missing or not upgraded |
+| 003.9 | Passes | The list, word for word, for every reason, a conversation from before reasons were kept, and one back with the AI; both databases that aren't ready name `make run` |
+| 003.9 | Passed first time | A database from 0.1.0 keeps every row of its eight tables when upgraded, and its old job has no failures. Its break is the last below |
+| 003.9 | Break: conversations with no reason left out | The list lacks the one that was waiting before |
+| 003.9 | Break: text printed without escaping | `control characters printed as they are` |
+| 003.9 | Break: the one with no time not first | The list comes out in another order |
+| 003.9 | Break: confirmed and unconfirmed replies swapped | `the list doesn't say the reply may have arrived` |
+| 003.9 | Break: the upgrade changes old rows | `conversations changed`, and `the old job has 7 failures` |
 
 ## Deviations
 

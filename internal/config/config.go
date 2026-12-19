@@ -24,6 +24,7 @@ var (
 	FakeProvider = Service{Name: "fakeprovider", PortEnv: "FAKE_PROVIDER_PORT", DefaultPort: 8092}
 	Worker       = Service{Name: "worker"}
 	Sample       = Service{Name: "sample"}
+	Waiting      = Service{Name: "waiting"}
 )
 
 // Config is one service's settings.

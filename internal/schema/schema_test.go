@@ -3,6 +3,7 @@ package schema_test
 import (
 	"context"
 	"errors"
+	"os"
 	"strings"
 	"testing"
 
@@ -158,5 +159,63 @@ func TestAnUpgradeStopsAtABadlyFormedCustomerNumber(t *testing.T) {
 	}
 	if kept != 2 {
 		t.Fatalf("%d conversations after the upgrade; want both", kept)
+	}
+}
+
+// A database made by the last release, 0.1.0, keeps every row when it is upgraded.
+func TestAnUpgradeFromTheLastReleaseKeepsEveryRow(t *testing.T) {
+	ctx := context.Background()
+	db := testdb.New(t)
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := db.Exec(ctx, sql, args...); err != nil {
+			t.Fatalf("%.60s: %v", sql, err)
+		}
+	}
+	exec("create table schema_migrations (name text primary key, applied_at timestamptz not null default now())")
+	for _, name := range []string{"0001_initial.sql", "0002_message_to_number.sql", "0003_outbound_sent_at.sql"} {
+		sql, err := os.ReadFile("migrations/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		exec(string(sql))
+		exec("insert into schema_migrations (name) values ($1)", "migrations/"+name)
+	}
+	tenant, brand, conv := conversation(t, db)
+	exec("update conversations set state = 'waiting', version = 2")
+	exec("insert into brand_numbers (number, tenant_id, brand_id) values ('55501', $1, $2)", tenant, brand)
+	exec("insert into opt_outs (tenant_id, brand_id, customer_number) values ($1, $2, '+15550100')", tenant, brand)
+	msg := newID(t)
+	exec(`insert into messages (id, tenant_id, brand_id, conversation_id, provider_message_id, to_number, body)
+		values ($1, $2, $3, $4, 'SM-1', '55501', 'agent')`, msg, tenant, brand, conv)
+	exec("insert into jobs (id, tenant_id, brand_id, conversation_id, message_id, attempts) values ($1, $2, $3, $4, $5, 7)", newID(t), tenant, brand, conv, msg)
+	exec(`insert into outbound_messages (id, tenant_id, brand_id, conversation_id, reply_to, from_number, to_number, body)
+		values ($1, $2, $3, $4, $5, '55501', '+15550100', 'hi')`, newID(t), tenant, brand, conv, msg)
+
+	// Each table's rows as text, without the columns the upgrade adds.
+	rows := func() map[string]string {
+		t.Helper()
+		got := map[string]string{}
+		for _, table := range []string{"tenants", "brands", "brand_numbers", "conversations", "messages", "jobs", "opt_outs", "outbound_messages"} {
+			var text string
+			if err := db.QueryRow(ctx, "select string_agg((to_jsonb(r) - 'failures' - 'held_until')::text, ' ') from "+table+" r").Scan(&text); err != nil {
+				t.Fatalf("%s: %v", table, err)
+			}
+			got[table] = text
+		}
+		return got
+	}
+	before := rows()
+	if err := schema.Migrate(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	for table, text := range rows() {
+		if text != before[table] {
+			t.Errorf("%s changed:\n%s\nwas:\n%s", table, text, before[table])
+		}
+	}
+	var failures int
+	if err := db.QueryRow(ctx, "select failures from jobs").Scan(&failures); err != nil || failures != 0 {
+		t.Errorf("the old job has %d failures (%v); want 0, whatever its attempts", failures, err)
 	}
 }

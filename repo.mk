@@ -20,3 +20,9 @@ go-test:
 .PHONY: run
 run:
 	@scripts/run
+
+# make waiting: list the conversations that wait for a person, and why. It reads the database
+# make run uses, or the one DATABASE_URL names.
+.PHONY: waiting
+waiting:
+	@go run ./cmd/waiting
