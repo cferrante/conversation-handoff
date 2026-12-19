@@ -22,22 +22,26 @@ var reasons = map[string]string{
 	"failed":           "kept failing",
 }
 
-// listSQL gives one row per reason, and one without a reason for a conversation that has been
-// waiting since before reasons were kept. unconfirmed is a reply that was recorded, so the
+// listSQL gives one row per reason, and one without a reason for a conversation that has none.
+// waiting_since is empty for one that was waiting before times were kept. unconfirmed is a reply that was recorded, so the
 // provider may have been asked to send it, and never confirmed.
 const listSQL = `
-select c.id, c.customer_number, b.name, h.reason, h.created_at, m.body, h.error,
+select c.id, c.customer_number, b.name, c.waiting_since, h.reason, h.created_at, m.body, h.error,
        exists (select 1 from outbound_messages o where o.reply_to = h.message_id and o.sent_at is null) as unconfirmed
 from conversations c
 join brands b on b.id = c.brand_id
 left join handoffs h on h.conversation_id = c.id
 left join messages m on m.id = h.message_id
 where c.state = 'waiting'
-order by min(h.created_at) over (partition by c.id) nulls first, c.id, h.created_at, h.id`
+order by c.waiting_since nulls first, c.id, h.created_at, h.id`
+
+// minute is how a time is shown.
+const minute = "2006-01-02 15:04"
 
 type row struct {
 	Conversation    uuid.UUID
 	Customer, Brand string
+	Since           *time.Time
 	Reason          *string
 	At              *time.Time
 	Message, Error  *string
@@ -64,13 +68,17 @@ func Print(ctx context.Context, db *pgxpool.Pool, out io.Writer) error {
 		if r.Conversation != last {
 			n++
 			last = r.Conversation
-			fmt.Fprintf(&list, "%d. %s, %s\n", n, r.Customer, r.Brand)
+			since := "since before times were kept"
+			if r.Since != nil {
+				since = "since " + r.Since.Local().Format(minute)
+			}
+			fmt.Fprintf(&list, "%d. %s, %s, waiting %s\n", n, r.Customer, r.Brand, since)
 		}
 		if r.Reason == nil {
-			list.WriteString("   no reason or time was recorded: it was waiting before reasons were kept\n")
+			list.WriteString("   no reason was recorded\n")
 			continue
 		}
-		at := r.At.Local().Format("2006-01-02 15:04")
+		at := r.At.Local().Format(minute)
 		fmt.Fprintf(&list, "   %s  %s: %q\n", at, reasons[*r.Reason], *r.Message)
 		indent := strings.Repeat(" ", len(at)+5)
 		if r.Error != nil {

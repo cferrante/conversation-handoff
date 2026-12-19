@@ -41,7 +41,7 @@ with saved as (
           select 1 from outbound_messages o where o.reply_to = m.id and o.sent_at is not null))
     on conflict (message_id) do nothing
     returning conversation_id)
-update conversations c set state = 'waiting', version = c.version + 1
+update conversations c set state = 'waiting', version = c.version + 1, waiting_since = now()
 from saved where c.id = saved.conversation_id and c.state = 'ai'`
 
 // Save records that message sends its conversation to a person, and moves the conversation

@@ -119,6 +119,7 @@ problem was found goes in the commit body, not here.
 |---|---|---|
 | 1 | 003.4: a handoff is saved by one SQL statement, without first locking the conversation | The lock was planned to save the row and the state change together, and to keep the webhook and a worker from blocking each other. One statement is already saved whole or not at all. While a worker waits for the conversation it holds nothing the webhook needs, so neither can block the other for good; 003.5 tests both at once |
 | 2 | The test of the webhook and a worker at once is in 003.5, not 003.4 | The webhook saves its first handoff in 003.5, so before that there is nothing to run at once |
+| 3 | `conversations` gains `waiting_since` (migration 0007), which the approach didn't have | The review found that the list took the first saved reason as the start of the wait, so a customer waiting since before this step lost their place by writing again |
 
 ## Review findings
 

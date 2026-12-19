@@ -198,7 +198,7 @@ func TestAnUpgradeFromTheLastReleaseKeepsEveryRow(t *testing.T) {
 		got := map[string]string{}
 		for _, table := range []string{"tenants", "brands", "brand_numbers", "conversations", "messages", "jobs", "opt_outs", "outbound_messages"} {
 			var text string
-			if err := db.QueryRow(ctx, "select string_agg((to_jsonb(r) - 'failures' - 'held_until')::text, ' ') from "+table+" r").Scan(&text); err != nil {
+			if err := db.QueryRow(ctx, "select string_agg((to_jsonb(r) - 'failures' - 'held_until' - 'waiting_since')::text, ' ') from "+table+" r").Scan(&text); err != nil {
 				t.Fatalf("%s: %v", table, err)
 			}
 			got[table] = text

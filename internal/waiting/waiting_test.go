@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/cferrante/conversation-handoff/internal/handoff"
 	"github.com/cferrante/conversation-handoff/internal/testdb"
 	"github.com/cferrante/conversation-handoff/internal/waiting"
 )
@@ -52,6 +53,7 @@ func (f *fixture) handoff(conv uuid.UUID, reason, text, errText string, at time.
 	f.exec(`insert into handoffs (id, tenant_id, brand_id, conversation_id, message_id, reason, error, created_at)
 		values ($1, $2, $3, $4, $5, $6, nullif($7, ''), $8)`,
 		uuid.Must(uuid.NewV7()), f.tenant, f.brand, conv, msg, reason, errText, at)
+	f.exec("update conversations set waiting_since = least(waiting_since, $2) where id = $1", conv, at)
 	return msg
 }
 
@@ -82,13 +84,13 @@ func TestEveryWaitingConversationIsListedWithItsReasons(t *testing.T) {
 
 	want := `3 conversations wait for a person, the longest wait first.
 
-1. +15550101, Sample Brand
-   no reason or time was recorded: it was waiting before reasons were kept
-2. +15550102, Sample Brand
+1. +15550101, Sample Brand, waiting since before times were kept
+   no reason was recorded
+2. +15550102, Sample Brand, waiting since 2026-12-19 09:00
    2026-12-19 09:00  asked for a person: "agent"
    2026-12-19 11:00  kept failing: "my order?"
                      error: "provider: send: answered 502 Bad Gateway: busy"
-3. +15550103, Sample Brand
+3. +15550103, Sample Brand, waiting since 2026-12-19 10:00
    2026-12-19 10:00  may be an opt-out: "please stop texting me"
 `
 	if got := f.print(); got != want {
@@ -156,5 +158,29 @@ func TestADatabaseThatIsNotReadyNamesTheFix(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "make run") || out.Len() != 0 {
 			t.Errorf("%s: error %v, output %q; want an error naming make run and no list", name, err, out.String())
 		}
+	}
+}
+
+// A customer who was waiting before reasons were kept is likely to write again. The reason
+// they then give doesn't make their wait a new one.
+func TestAnOldWaitIsNotHiddenByALaterReason(t *testing.T) {
+	f := newFixture(t)
+	old := f.conversation("+15550101", "waiting")
+	recent := f.conversation("+15550102", "ai")
+	for _, conv := range []uuid.UUID{recent, old} { // the old one writes last
+		msg := uuid.Must(uuid.NewV7())
+		f.exec(`insert into messages (id, tenant_id, brand_id, conversation_id, provider_message_id, to_number, body)
+			values ($1, $2, $3, $4, $5, '+15550199', 'agent')`, msg, f.tenant, f.brand, conv, msg.String())
+		if err := handoff.Save(context.Background(), f.db, msg, handoff.Asked); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := f.print()
+	first, second, _ := strings.Cut(got, "\n2. ")
+	if !strings.Contains(first, "1. +15550101") || !strings.Contains(first, "before") || !strings.Contains(first, "asked for a person") {
+		t.Errorf("the old wait isn't first, with its unknown start and its later reason:\n%s", got)
+	}
+	if !strings.HasPrefix(second, "+15550102") || strings.Contains(second, "before") {
+		t.Errorf("the recent wait isn't second, with its own start:\n%s", got)
 	}
 }

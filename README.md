@@ -82,9 +82,9 @@ Then list who waits for a person. After one run:
 $ make waiting
 2 conversations wait for a person, the longest wait first.
 
-1. +15551383827, Sample Brand
+1. +15551383827, Sample Brand, waiting since 2026-12-19 14:55
    2026-12-19 14:55  asked for a person: "agent"
-2. +15551383828, Sample Brand
+2. +15551383828, Sample Brand, waiting since 2026-12-19 14:55
    2026-12-19 14:55  may be an opt-out: "please stop texting me"
 ```
 

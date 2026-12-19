@@ -43,6 +43,7 @@ erDiagram
         text state "ai or waiting"
         bigint version "rises when the state changes"
         timestamptz created_at
+        timestamptz waiting_since "last moved to waiting; empty if unknown"
     }
     messages {
         uuid id PK

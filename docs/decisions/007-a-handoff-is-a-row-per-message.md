@@ -6,6 +6,10 @@ Date: 2026-12-19
 
 Accepted
 
+Updated 2026-12-19: when the wait started is kept on the conversation, in `waiting_since`. The
+rows can't give it: a conversation that was waiting before they existed has none for its start,
+and its customer's next request would pass for it. The reasons stay one row per message.
+
 ## Context
 
 A waiting conversation has only a state, so nothing says why it waits. A conversation can wait
