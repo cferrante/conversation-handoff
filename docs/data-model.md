@@ -65,6 +65,8 @@ erDiagram
         timestamptz lease_until
         integer attempts "every claim"
         timestamptz created_at
+        integer failures "tries that failed"
+        timestamptz held_until "not claimed before this"
     }
     opt_outs {
         uuid tenant_id FK

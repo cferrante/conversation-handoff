@@ -45,7 +45,7 @@ How the step is built, part by part, before any row.
 | 003.3 | A zero byte in a message no longer stops it being saved | A message with one gets `503` | Criterion 16; in an id or the brand's number it gets `400` | ✅ |
 | 003.4 | The `handoffs` table and `internal/handoff`; a handoff word saves its row; a message with a row is left alone | `agent` leaves no row; its job run again after a hand-back moves the conversation to `waiting` again | Criteria 4 and 6, and 5 for `asked` | ✅ |
 | 003.5 | Possible opt-outs held when saved | `please stop texting me` gets an AI reply, and so does the question queued ahead of it | Criteria 1, 2 and 3, and 5 for `possible_opt_out` | ✅ |
-| 003.6 | The queue counts failures: `Fail`, `held_until`, and leases that ran out; new cases in the contract suite | A lease that ran out leaves the count at zero; a job handed back keeps it at zero | The contract suite passes with the new cases; criterion 11 for the hand-backs | Not started |
+| 003.6 | The queue counts failures: `Fail`, `held_until`, and leases that ran out; new cases in the contract suite | A lease that ran out leaves the count at zero; a job handed back keeps it at zero | The contract suite passes with the new cases; criterion 11 for the hand-backs | ✅ |
 | 003.7 | The provider's answer kept out of the logs | A failed send logs the customer's text | Criterion 14 for the logs | Not started |
 | 003.8 | The failure limit in the worker: the waits, the handoff, the check at claim, the ordinary stop | A message that always fails is still tried after the fifth time, and the next message never runs | Criteria 7 to 13, 14 for the saved error, and 5 for `failed` | Not started |
 | 003.9 | `make waiting` | The list leaves out a conversation with no row, and prints a control character as it is | Criterion 18, and 17 for a database with rows | Not started |
@@ -80,6 +80,12 @@ problem was found goes in the commit body, not here.
 | 003.5 | Passes | `make verify-fast`; the webhook and two workers saving 80 handoffs in 4 conversations at once, ten times over with the race detector |
 | 003.5 | Break: held only by the worker | `"please stop texting me" has the reason "" when the webhook answered; want possible_opt_out` |
 | 003.5 | Break: handoff words checked before opt-out words | `Classify("stop this and get me an agent") = Handoff, want PossibleOptOut` |
+| 003.6 | Failed first | Against a stub that hands the job back uncounted: `the claimed job has 0 failures; want 1: the first lease ran out`; a failed job came back at once instead of after its delay |
+| 003.6 | Passed first time | Nine claims with eight hand-backs leave no failures, since the stub counted nothing. Its break is the first below |
+| 003.6 | Passes | The contract suite and the worker's tests, three times over with the race detector; `make verify-fast`; the data model page matches all 61 columns of 9 tables |
+| 003.6 | Break: a hold stored as a lease, as before | `the claimed job has 1 failures; want 0: it was only handed back` |
+| 003.6 | Break: a lease that ran out not counted | `the claimed job has 0 failures; want 1: the first lease ran out` |
+| 003.6 | Break: `Fail` not counting | `the claimed job has 0 failures; want 1: it failed once` |
 
 ## Deviations
 

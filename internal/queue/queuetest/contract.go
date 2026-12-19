@@ -140,9 +140,81 @@ func Run(t *testing.T, newHarness func(t *testing.T) Harness) {
 		if err := h.Queue.Release(ctx, stale, 0); !errors.Is(err, queue.ErrLeaseLost) {
 			t.Fatalf("Release with the stale claim: got %v, want ErrLeaseLost", err)
 		}
+		if err := h.Queue.Fail(ctx, stale, 0); !errors.Is(err, queue.ErrLeaseLost) {
+			t.Fatalf("Fail with the stale claim: got %v, want ErrLeaseLost", err)
+		}
 		if err := h.Queue.Done(ctx, current); err != nil {
 			t.Fatalf("Done with the current claim: %v", err)
 		}
+	})
+
+	wantFailures := func(t *testing.T, j queue.Job, want int, why string) {
+		t.Helper()
+		if j.Failures != want {
+			t.Fatalf("the claimed job has %d failures; want %d: %s", j.Failures, want, why)
+		}
+	}
+
+	t.Run("a job handed back any number of times has no failures", func(t *testing.T) {
+		h := newHarness(t)
+		id := h.Enqueue(t, key())
+		for i := range 8 {
+			j := mustClaim(t, h.Queue, long, id)
+			wantFailures(t, j, 0, "it was only handed back")
+			after := time.Duration(i%2) * 10 * time.Millisecond // with and without a delay
+			if err := h.Queue.Release(ctx, j, after); err != nil {
+				t.Fatalf("Release: %v", err)
+			}
+			time.Sleep(3 * after)
+		}
+		wantFailures(t, mustClaim(t, h.Queue, long, id), 0, "a delay that ended is not a lease that ran out")
+	})
+
+	t.Run("a failed job comes back after its delay, one failure up", func(t *testing.T) {
+		h := newHarness(t)
+		id := h.Enqueue(t, key())
+		other := h.Enqueue(t, key())
+		j := mustClaim(t, h.Queue, long, id)
+		if err := h.Queue.Fail(ctx, j, 300*time.Millisecond); err != nil {
+			t.Fatalf("Fail: %v", err)
+		}
+		mustClaim(t, h.Queue, long, other) // another key's job isn't held up
+		mustBeEmpty(t, h.Queue, "the failed job is held back for 300ms")
+		time.Sleep(400 * time.Millisecond)
+		j = mustClaim(t, h.Queue, long, id)
+		wantFailures(t, j, 1, "it failed once")
+		if err := h.Queue.Fail(ctx, j, 0); err != nil {
+			t.Fatalf("Fail: %v", err)
+		}
+		wantFailures(t, mustClaim(t, h.Queue, long, id), 2, "it failed twice, the second time with no delay")
+	})
+
+	t.Run("a key's later job waits while its earlier job is held after a failure", func(t *testing.T) {
+		h := newHarness(t)
+		k := key()
+		first := h.Enqueue(t, k)
+		h.Enqueue(t, k)
+		if err := h.Queue.Fail(ctx, mustClaim(t, h.Queue, long, first), time.Minute); err != nil {
+			t.Fatalf("Fail: %v", err)
+		}
+		mustBeEmpty(t, h.Queue, "the key's earlier job is held, not finished")
+	})
+
+	t.Run("a lease that runs out counts as one failure, even if the late worker reports it", func(t *testing.T) {
+		h := newHarness(t)
+		id := h.Enqueue(t, key())
+		late := mustClaim(t, h.Queue, time.Millisecond, id)
+		wantFailures(t, late, 0, "nothing has failed yet")
+		time.Sleep(20 * time.Millisecond)
+		second := mustClaim(t, h.Queue, long, id)
+		wantFailures(t, second, 1, "the first lease ran out")
+		if err := h.Queue.Fail(ctx, late, 0); !errors.Is(err, queue.ErrLeaseLost) {
+			t.Fatalf("Fail from the late worker: got %v, want ErrLeaseLost", err)
+		}
+		if err := h.Queue.Release(ctx, second, 0); err != nil {
+			t.Fatalf("Release: %v", err)
+		}
+		wantFailures(t, mustClaim(t, h.Queue, long, id), 1, "one try failed, and its claim was then handed back")
 	})
 
 	t.Run("concurrent claims hand each job out once", func(t *testing.T) {
