@@ -115,3 +115,20 @@ func TestAMessageWithAConfirmedReplyIsNotAFailure(t *testing.T) {
 		})
 	}
 }
+
+// A message can fail for the last time after another has already sent the conversation to a
+// person. Its reason is kept too; the state and its version stay.
+func TestAFailureInAWaitingConversationKeepsItsReason(t *testing.T) {
+	db, exec, msg := message(t)
+	exec("update conversations set state = 'waiting', version = 2")
+	if err := handoff.SaveFailed(context.Background(), db, msg, "an error"); err != nil {
+		t.Fatal(err)
+	}
+	var version int64
+	if err := db.QueryRow(context.Background(), "select version from conversations").Scan(&version); err != nil {
+		t.Fatal(err)
+	}
+	if rows, reason, _, state := saved(t, db, msg); rows != 1 || reason != "failed" || state != "waiting" || version != 2 {
+		t.Errorf("%d rows, reason %q, state %q version %d; want 1, failed, waiting, 2", rows, reason, state, version)
+	}
+}

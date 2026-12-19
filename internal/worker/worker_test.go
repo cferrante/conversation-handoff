@@ -452,6 +452,7 @@ func TestAnOrdinaryStopIsNotAFailure(t *testing.T) {
 	f := newFixture(t)
 	f.queueMessage(t, uuid.Must(uuid.NewV7()))
 	w := newFailing(f)
+	w.ReleaseDelay = time.Minute // for a locked conversation; a stop hands the job back at once
 	var started, finished int
 	for range 6 {
 		ctx, stop := context.WithCancel(context.Background())
@@ -527,5 +528,30 @@ func TestAStopDuringTheClaimIsNotAFailure(t *testing.T) {
 	job, ok, err := q.Claim(context.Background(), time.Minute)
 	if err != nil || !ok || job.Failures != 0 || len(w.tries) != 0 {
 		t.Errorf("after 6 stops during a claim: claimable %v (%v), %d failures, %d tries; want true, 0, 0", ok, err, job.Failures, len(w.tries))
+	}
+}
+
+// Finding the conversation locked is not a failure, however often it happens.
+func TestALockedConversationIsNotAFailure(t *testing.T) {
+	f := newFixture(t)
+	conv := uuid.Must(uuid.NewV7())
+	f.queueMessage(t, conv)
+	ctx := context.Background()
+	other, err := pgx.ConnectConfig(ctx, f.db.Config().ConnConfig.Copy())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close(ctx)
+	if _, err := other.Exec(ctx, "select pg_advisory_lock($1)", worker.LockKey(conv)); err != nil {
+		t.Fatal(err)
+	}
+	w := newFailing(f)
+	for range 6 {
+		if worked, err := w.RunOnce(ctx); !worked || err != nil {
+			t.Fatalf("worked %v, error %v; want the job claimed and handed back", worked, err)
+		}
+	}
+	if len(w.tries) != 0 || len(w.causes) != 0 || f.failures(t) != 0 {
+		t.Errorf("%d tries, given up %d times, %d failures; want 0", len(w.tries), len(w.causes), f.failures(t))
 	}
 }
