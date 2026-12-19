@@ -2,21 +2,25 @@ package handoff_test
 
 import (
 	"context"
+	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/cferrante/conversation-handoff/internal/handoff"
 	"github.com/cferrante/conversation-handoff/internal/testdb"
 )
 
-// A message hands off at most once: saving it again after the conversation has gone back to
-// the AI doesn't take it away a second time, and keeps the first reason.
-func TestSavingTheSameMessageAgainChangesNothing(t *testing.T) {
+// message stores one message in a new conversation the AI has.
+func message(t *testing.T) (db *pgxpool.Pool, exec func(sql string, args ...any), msg uuid.UUID) {
+	t.Helper()
 	ctx := context.Background()
-	db := testdb.Migrated(t)
-	tenant, brand, conv, msg := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
-	exec := func(sql string, args ...any) {
+	db = testdb.Migrated(t)
+	tenant, brand, conv := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
+	msg = uuid.Must(uuid.NewV7())
+	exec = func(sql string, args ...any) {
 		t.Helper()
 		if _, err := db.Exec(ctx, sql, args...); err != nil {
 			t.Fatalf("%s: %v", sql, err)
@@ -28,6 +32,14 @@ func TestSavingTheSameMessageAgainChangesNothing(t *testing.T) {
 	exec(`insert into messages (id, tenant_id, brand_id, conversation_id, provider_message_id, to_number, body)
 		values ($1, $2, $3, $4, 'SM-1', '+15550199', 'agent')`, msg, tenant, brand, conv)
 
+	return db, exec, msg
+}
+
+// A message hands off at most once: saving it again after the conversation has gone back to
+// the AI doesn't take it away a second time, and keeps the first reason.
+func TestSavingTheSameMessageAgainChangesNothing(t *testing.T) {
+	ctx := context.Background()
+	db, exec, msg := message(t)
 	check := func(when, state string, version int64) {
 		t.Helper()
 		var s, reason string
@@ -49,4 +61,57 @@ func TestSavingTheSameMessageAgainChangesNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	check("saved again", "ai", 3)
+}
+
+func saved(t *testing.T, db *pgxpool.Pool, msg uuid.UUID) (rows int, reason, errText, state string) {
+	t.Helper()
+	if err := db.QueryRow(context.Background(), `select count(h.id), coalesce(min(h.reason), ''), coalesce(min(h.error), ''), min(c.state)
+		from messages m join conversations c on c.id = m.conversation_id left join handoffs h on h.message_id = m.id
+		where m.id = $1`, msg).Scan(&rows, &reason, &errText, &state); err != nil {
+		t.Fatal(err)
+	}
+	return rows, reason, errText, state
+}
+
+// The error may hold whatever another system answered, bytes Postgres refuses included. A
+// handoff that couldn't be saved because of them would fail every time.
+func TestAFailureIsSavedWhateverItsErrorHolds(t *testing.T) {
+	db, _, msg := message(t)
+	text := "answered 500: \x00\xff\xfe é" + strings.Repeat("ü", 600)
+	if err := handoff.SaveFailed(context.Background(), db, msg, text); err != nil {
+		t.Fatal(err)
+	}
+	rows, reason, got, state := saved(t, db, msg)
+	if rows != 1 || reason != "failed" || state != "waiting" {
+		t.Fatalf("%d rows, reason %q, state %q; want 1, failed, waiting", rows, reason, state)
+	}
+	if n := utf8.RuneCountInString(got); n != 500 {
+		t.Errorf("the saved error has %d characters; want the first 500", n)
+	}
+	if !strings.HasPrefix(got, "answered 500: \uFFFD\uFFFD éüü") {
+		t.Errorf("the saved error starts %.40q; want it readable, with the bad bytes replaced", got)
+	}
+}
+
+// A reply the provider confirmed reached the customer, so its message didn't fail, even if the
+// worker stopped before the job was marked done. An unconfirmed one may not have.
+func TestAMessageWithAConfirmedReplyIsNotAFailure(t *testing.T) {
+	for name, tc := range map[string]struct {
+		sentAt string
+		rows   int
+		state  string
+	}{"confirmed": {"now()", 0, "ai"}, "not confirmed": {"null", 1, "waiting"}} {
+		t.Run(name, func(t *testing.T) {
+			db, exec, msg := message(t)
+			exec(`insert into outbound_messages (id, tenant_id, brand_id, conversation_id, reply_to, from_number, to_number, body, sent_at)
+				select $1, tenant_id, brand_id, conversation_id, id, to_number, '+15550100', 'a reply', `+tc.sentAt+` from messages where id = $2`,
+				uuid.Must(uuid.NewV7()), msg)
+			if err := handoff.SaveFailed(context.Background(), db, msg, "an error"); err != nil {
+				t.Fatal(err)
+			}
+			if rows, _, _, state := saved(t, db, msg); rows != tc.rows || state != tc.state {
+				t.Errorf("%d handoffs, state %q; want %d, %s", rows, state, tc.rows, tc.state)
+			}
+		})
+	}
 }

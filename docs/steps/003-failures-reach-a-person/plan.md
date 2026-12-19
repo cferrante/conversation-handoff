@@ -47,7 +47,7 @@ How the step is built, part by part, before any row.
 | 003.5 | Possible opt-outs held when saved | `please stop texting me` gets an AI reply, and so does the question queued ahead of it | Criteria 1, 2 and 3, and 5 for `possible_opt_out` | ✅ |
 | 003.6 | The queue counts failures: `Fail`, `held_until`, and leases that ran out; new cases in the contract suite | A lease that ran out leaves the count at zero; a job handed back keeps it at zero | The contract suite passes with the new cases; criterion 11 for the hand-backs | ✅ |
 | 003.7 | The provider's answer kept out of the logs | A failed send logs the customer's text | Criterion 14 for the logs | ✅ |
-| 003.8 | The failure limit in the worker: the waits, the handoff, the check at claim, the ordinary stop | A message that always fails is still tried after the fifth time, and the next message never runs | Criteria 7 to 13, 14 for the saved error, and 5 for `failed` | Not started |
+| 003.8 | The failure limit in the worker: the waits, the handoff, the check at claim, the ordinary stop | A message that always fails is still tried after the fifth time, and the next message never runs | Criteria 7 to 13, 14 for the saved error, and 5 for `failed` | ✅ |
 | 003.9 | `make waiting` | The list leaves out a conversation with no row, and prints a control character as it is | Criterion 18, and 17 for a database with rows | Not started |
 | 003.10 | The sample's second customer, the README's sample output and `make waiting` in it | `make run` shows no held message | Criterion 19 | Not started |
 | 003.11 | Close the step and M2: review in a fresh context, findings recorded, the README's Status and roadmap updated, `CHANGELOG.md` section 0.2.0 | None: documents only | Every finding has an outcome; `make verify` and the Mac check pass | Not started |
@@ -89,6 +89,18 @@ problem was found goes in the commit body, not here.
 | 003.7 | Failed first | `the log holds the provider's answer`, with the customer's text in it |
 | 003.7 | Passes | The log line says `answered 502 Bad Gateway` and nothing of the answer, which the error still carries for the handoff |
 | 003.7 | Break: the answer put back in the error's text | Both the provider's test and the log's fail: `want the status and not the provider's reason` |
+| 003.8 | Failed first | Against empty functions: `tried 1 times and given up 0 times; want 5 and 1`; after one stop the job stayed leased; `0 failed handoffs, state "ai"; want 1, waiting`, for the provider and for the AI |
+| 003.8 | Passes | Every test with the race detector, the worker's five times over. The waits are milliseconds in the tests, and one test holds the real values; a full run with the real waits was not timed |
+| 003.8 | Passed first time | A job claimed by a worker that can't get a database connection is handed back with no failure. Its break is the last below |
+| 003.8 | Break: the limit not checked at the claim | `handled 1 times, given up 1 times, 0 pending; want 0, 1, 0` |
+| 003.8 | Break: a stop counted as a failure | `after 6 stops: started 4 times, given up 0 times, 4 failures; want 6, 0, 0` |
+| 003.8 | Break: the job's end not saved once the worker is stopping | `after 6 stops: started 1 times`: the job stays leased |
+| 003.8 | Break: a confirmed reply not looked for | `1 handoffs, state "waiting"; want 0, ai` |
+| 003.8 | Break: a zero byte left in the error | `invalid byte sequence for encoding "UTF8": 0x00`: the handoff can never be saved |
+| 003.8 | Break: no wait before a failed handoff is tried again | `gave up three times in 73.360815ms; want the longest wait before each` |
+| 003.8 | Break: always the first wait | `try 3 came 21.451289ms after the one before; want at least 40ms` |
+| 003.8 | Break: the job done though its handoff failed | `handled 5 times, given up 1 times, 0 pending; want 5, 3, 1` |
+| 003.8 | Break: a job left leased when it couldn't be tried | `worked false, error <nil>; want a claimed job and an error` |
 
 ## Deviations
 

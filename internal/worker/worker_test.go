@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -143,8 +144,12 @@ func drain(t *testing.T, f *fixture, workers []*worker.Worker, within time.Durat
 	}
 }
 
+// quickWaits is five tries, as in production, without the waits.
+var quickWaits = []time.Duration{time.Millisecond, time.Millisecond, time.Millisecond, time.Millisecond}
+
 func newWorker(f *fixture, tr *tracker, lease time.Duration) *worker.Worker {
-	return &worker.Worker{DB: f.db, Queue: &pgqueue.Queue{DB: f.db}, Handle: tr.handle, Lease: lease}
+	return &worker.Worker{DB: f.db, Queue: &pgqueue.Queue{DB: f.db}, Handle: tr.handle, Lease: lease,
+		RetryWaits: quickWaits, GiveUp: func(context.Context, queue.Job, error) error { return nil }}
 }
 
 // firstHandlings drops repeats: delivery is at least once, so a message may be handled again,
@@ -219,7 +224,7 @@ func TestAFailedHandlerFreesTheConversation(t *testing.T) {
 	f := newFixture(t)
 	conv := uuid.Must(uuid.NewV7())
 	f.queueMessage(t, conv)
-	w := &worker.Worker{DB: f.db, Queue: &pgqueue.Queue{DB: f.db}, Lease: time.Minute,
+	w := &worker.Worker{DB: f.db, Queue: &pgqueue.Queue{DB: f.db}, Lease: time.Minute, RetryWaits: quickWaits,
 		Handle: func(context.Context, queue.Job) error { return errors.New("handler failed") }}
 	ctx := context.Background()
 	if _, err := w.RunOnce(ctx); err == nil {
@@ -278,7 +283,7 @@ func TestASlowConversationDoesNotHoldUpTheOthers(t *testing.T) {
 	defer cancel()
 	var wg sync.WaitGroup
 	for range 2 {
-		w := &worker.Worker{DB: f.db, Queue: q, Handle: handle, Lease: 100 * time.Millisecond, ReleaseDelay: time.Second}
+		w := &worker.Worker{DB: f.db, Queue: q, Handle: handle, Lease: 100 * time.Millisecond, ReleaseDelay: time.Second, RetryWaits: quickWaits}
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -308,4 +313,187 @@ func TestASlowConversationDoesNotHoldUpTheOthers(t *testing.T) {
 		t.Errorf("the slow job was claimed %d times in about 1.5s; want a few, not a loop", attempts)
 	}
 	t.Logf("other conversation handled at %v; slow job claimed %d times", handledAt, attempts)
+}
+
+// failing is a worker whose handler and handoff can be made to fail, and what it did.
+type failing struct {
+	*worker.Worker
+	f         *fixture
+	handleErr error
+	giveUpErr error
+	tries     []time.Time
+	causes    []error
+}
+
+func newFailing(f *fixture) *failing {
+	w := &failing{f: f, handleErr: errors.New("it always fails")}
+	w.Worker = &worker.Worker{DB: f.db, Queue: &pgqueue.Queue{DB: f.db}, Lease: time.Minute, RetryWaits: quickWaits,
+		Handle: func(context.Context, queue.Job) error {
+			w.tries = append(w.tries, time.Now())
+			return w.handleErr
+		},
+		GiveUp: func(_ context.Context, _ queue.Job, cause error) error {
+			w.causes = append(w.causes, cause)
+			return w.giveUpErr
+		}}
+	return w
+}
+
+// runFor runs the worker, ignoring errors, until done or the time is up.
+func (w *failing) runFor(t *testing.T, d time.Duration, done func() bool) {
+	t.Helper()
+	for deadline := time.Now().Add(d); time.Now().Before(deadline) && !done(); {
+		if worked, _ := w.RunOnce(context.Background()); !worked {
+			time.Sleep(time.Millisecond)
+		}
+	}
+}
+
+func (f *fixture) failures(t *testing.T) int {
+	t.Helper()
+	var n int
+	if err := f.db.QueryRow(context.Background(), "select failures from jobs order by seq limit 1").Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+// A message that always fails is tried once and then once after each wait. Then it is given
+// up with the last error, its job is done, and the conversation's next message is handled.
+func TestAMessageThatAlwaysFailsIsGivenUpAfterItsWaits(t *testing.T) {
+	f := newFixture(t)
+	conv := uuid.Must(uuid.NewV7())
+	f.queueMessage(t, conv)
+	w := newFailing(f)
+	w.RetryWaits = []time.Duration{20 * time.Millisecond, 40 * time.Millisecond, 60 * time.Millisecond, 80 * time.Millisecond}
+	w.runFor(t, 5*time.Second, func() bool { return f.pending(t) == 0 || len(w.tries) > 5 })
+	if len(w.tries) != 5 || len(w.causes) != 1 {
+		t.Fatalf("tried %d times and given up %d times; want 5 and 1", len(w.tries), len(w.causes))
+	}
+	if !errors.Is(w.causes[0], w.handleErr) {
+		t.Errorf("given up because of %v; want the last try's error", w.causes[0])
+	}
+	for i, want := range w.RetryWaits {
+		if gap := w.tries[i+1].Sub(w.tries[i]); gap < want {
+			t.Errorf("try %d came %v after the one before; want at least %v", i+2, gap, want)
+		}
+	}
+	if n := f.pending(t); n != 0 {
+		t.Fatalf("%d jobs pending after giving up; want 0", n)
+	}
+	f.queueMessage(t, conv)
+	w.handleErr = nil
+	w.runFor(t, 5*time.Second, func() bool { return f.pending(t) == 0 })
+	if len(w.tries) != 6 || f.pending(t) != 0 {
+		t.Errorf("the next message wasn't handled: %d tries, %d jobs pending", len(w.tries), f.pending(t))
+	}
+}
+
+// While a failed message waits for its next try, other conversations' messages are handled.
+func TestAWaitingMessageDoesNotHoldUpOtherConversations(t *testing.T) {
+	f := newFixture(t)
+	f.queueMessage(t, uuid.Must(uuid.NewV7()))
+	w := newFailing(f)
+	w.RetryWaits = []time.Duration{time.Minute}
+	w.runFor(t, 5*time.Second, func() bool { return len(w.tries) == 1 })
+	f.queueMessage(t, uuid.Must(uuid.NewV7()))
+	w.handleErr = nil
+	w.runFor(t, 2*time.Second, func() bool { return f.pending(t) == 1 })
+	if len(w.tries) != 2 || f.pending(t) != 1 || f.failures(t) != 1 {
+		t.Errorf("%d tries, %d jobs pending, %d failures of the first; want 2, 1 and 1", len(w.tries), f.pending(t), f.failures(t))
+	}
+}
+
+// A message that crashes its worker never reaches the code that counts failures. After the
+// fifth lease runs out, the next claim gives it up without handling it again.
+func TestAMessageThatCrashesTheWorkerIsGivenUpUnhandled(t *testing.T) {
+	f := newFixture(t)
+	f.queueMessage(t, uuid.Must(uuid.NewV7()))
+	w := newFailing(f)
+	for range 5 { // a worker that claims the job and is never heard of again
+		if _, ok, err := w.Queue.Claim(context.Background(), time.Millisecond); err != nil || !ok {
+			t.Fatalf("claim: %v %v", ok, err)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	w.runFor(t, time.Second, func() bool { return f.pending(t) == 0 || len(w.tries) > 0 })
+	if len(w.tries) != 0 || len(w.causes) != 1 || f.pending(t) != 0 {
+		t.Fatalf("handled %d times, given up %d times, %d pending; want 0, 1, 0", len(w.tries), len(w.causes), f.pending(t))
+	}
+	if got := w.causes[0].Error(); !strings.Contains(got, "result was never saved") {
+		t.Errorf("cause %q; want it to claim only that the last try's result was never saved", got)
+	}
+}
+
+// Giving up can fail too. The job is then kept, and only the handoff is tried again.
+func TestAHandoffThatCannotBeSavedIsTriedAgainAlone(t *testing.T) {
+	f := newFixture(t)
+	f.queueMessage(t, uuid.Must(uuid.NewV7()))
+	w := newFailing(f)
+	w.giveUpErr = errors.New("can't save the handoff")
+	w.RetryWaits = []time.Duration{time.Millisecond, time.Millisecond, time.Millisecond, 50 * time.Millisecond}
+	start := time.Now()
+	w.runFor(t, 5*time.Second, func() bool { return len(w.causes) == 3 })
+	if len(w.tries) != 5 || len(w.causes) != 3 || f.pending(t) != 1 {
+		t.Fatalf("handled %d times, given up %d times, %d pending; want 5, 3, 1", len(w.tries), len(w.causes), f.pending(t))
+	}
+	if d := time.Since(start); d < 150*time.Millisecond {
+		t.Errorf("gave up three times in %v; want the longest wait before each", d)
+	}
+	w.giveUpErr = nil
+	w.runFor(t, 5*time.Second, func() bool { return f.pending(t) == 0 })
+	if len(w.tries) != 5 || f.pending(t) != 0 {
+		t.Errorf("handled %d times, %d pending once the handoff could be saved; want 5 and 0", len(w.tries), f.pending(t))
+	}
+}
+
+// Stopping a worker on purpose isn't the message's failure: the job is handed back at once.
+func TestAnOrdinaryStopIsNotAFailure(t *testing.T) {
+	f := newFixture(t)
+	f.queueMessage(t, uuid.Must(uuid.NewV7()))
+	w := newFailing(f)
+	var started, finished int
+	for range 6 {
+		ctx, stop := context.WithCancel(context.Background())
+		w.Handle = func(ctx context.Context, _ queue.Job) error {
+			started++
+			stop()
+			<-ctx.Done()
+			return ctx.Err()
+		}
+		_, _ = w.RunOnce(ctx)
+		stop()
+	}
+	if started != 6 || len(w.causes) != 0 || f.failures(t) != 0 {
+		t.Fatalf("after 6 stops: started %d times, given up %d times, %d failures; want 6, 0, 0", started, len(w.causes), f.failures(t))
+	}
+	// A message finished just as the worker stops is finished.
+	ctx, stop := context.WithCancel(context.Background())
+	w.Handle = func(context.Context, queue.Job) error { finished++; stop(); return nil }
+	_, _ = w.RunOnce(ctx)
+	if finished != 1 || f.pending(t) != 0 {
+		t.Errorf("finished %d times, %d pending; want 1 and 0", finished, f.pending(t))
+	}
+}
+
+// A worker that can't get a connection never tried the message, so the job is handed back
+// with no failure, instead of staying leased and counting as a crash.
+func TestAJobThatCouldNotBeTriedIsNotAFailure(t *testing.T) {
+	f := newFixture(t)
+	f.queueMessage(t, uuid.Must(uuid.NewV7()))
+	w := newFailing(f)
+	closed, err := pgxpool.NewWithConfig(context.Background(), f.db.Config())
+	if err != nil {
+		t.Fatal(err)
+	}
+	closed.Close()
+	w.DB = closed
+	for range 6 {
+		if worked, err := w.RunOnce(context.Background()); !worked || err == nil {
+			t.Fatalf("worked %v, error %v; want a claimed job and an error", worked, err)
+		}
+	}
+	if len(w.tries) != 0 || f.failures(t) != 0 {
+		t.Errorf("%d tries, %d failures; want 0 and 0", len(w.tries), f.failures(t))
+	}
 }

@@ -2,21 +2,25 @@ package app_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/cferrante/conversation-handoff/internal/ai"
 	"github.com/cferrante/conversation-handoff/internal/app"
+	"github.com/cferrante/conversation-handoff/internal/conversation"
 	"github.com/cferrante/conversation-handoff/internal/fakeprovider"
 	"github.com/cferrante/conversation-handoff/internal/testdb"
 	"github.com/cferrante/conversation-handoff/internal/webhook"
@@ -279,6 +283,136 @@ func TestAFailedSendLogsNoCustomerText(t *testing.T) {
 	}
 	if got := logs.String(); strings.Contains(got, "4111") || strings.Contains(got, "can't answer") {
 		t.Errorf("the log holds the provider's answer:\n%s", got)
+	}
+}
+
+// quickly keeps a worker's tries and drops its waits.
+func quickly(w *worker.Worker) *worker.Worker {
+	waits := make([]time.Duration, len(w.RetryWaits))
+	for i := range waits {
+		waits[i] = time.Millisecond
+	}
+	w.RetryWaits = waits
+	return w
+}
+
+// runUntilDone runs w, whose tries may fail, until no job is pending or ten seconds pass.
+func runUntilDone(t *testing.T, db *pgxpool.Pool, w *worker.Worker) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	go func() {
+		defer cancel()
+		for ctx.Err() == nil {
+			var n int
+			if err := db.QueryRow(ctx, "select count(*) from jobs where status = 'pending'").Scan(&n); err == nil && n == 0 {
+				return
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+	}()
+	app.RunWorker(ctx, w)
+	var n int
+	if err := db.QueryRow(context.Background(), "select count(*) from jobs where status = 'pending'").Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 0 {
+		t.Errorf("%d jobs still pending after ten seconds", n)
+	}
+}
+
+func failedHandoffs(t *testing.T, db *pgxpool.Pool) (rows int, errText, state string) {
+	t.Helper()
+	if err := db.QueryRow(context.Background(), `select count(h.id), coalesce(min(h.error), ''), min(c.state) from conversations c
+		left join handoffs h on h.conversation_id = c.id and h.reason = 'failed'`).Scan(&rows, &errText, &state); err != nil {
+		t.Fatal(err)
+	}
+	return rows, errText, state
+}
+
+type brokenAI struct{ calls atomic.Int32 }
+
+func (b *brokenAI) Reply(context.Context, ai.Request) (string, error) {
+	b.calls.Add(1)
+	return "", errors.New("the model is down")
+}
+
+// The waits are set values; five tries follow from there being four of them.
+func TestTheWaitsBetweenTries(t *testing.T) {
+	want := []time.Duration{5 * time.Second, 15 * time.Second, 45 * time.Second, 2*time.Minute + 15*time.Second}
+	if !slices.Equal(app.RetryWaits, want) {
+		t.Errorf("RetryWaits = %v, want %v", app.RetryWaits, want)
+	}
+}
+
+// A message that fails every time goes to a person after five tries, with the error, and the
+// next message in its conversation is no longer blocked. The provider's answer, which can
+// repeat the customer's text, is saved but never logged.
+func TestAMessageThatAlwaysFailsGoesToAPerson(t *testing.T) {
+	t.Run("the provider", func(t *testing.T) {
+		db, _, _, deliver := system(t)
+		var calls atomic.Int32
+		broken := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			calls.Add(1)
+			w.WriteHeader(http.StatusBadGateway)
+			_, _ = w.Write([]byte("can't send \x00\xff my card is 4111 " + strings.Repeat("x", 600)))
+		}))
+		defer broken.Close()
+		logs := captureLogs(t)
+		deliver("SM-1", customer, "my card is 4111")
+		deliver("SM-2", customer, "hello?")
+		runUntilDone(t, db, quickly(app.Worker(db, broken.URL)))
+		rows, text, state := failedHandoffs(t, db)
+		if calls.Load() != 5 || rows != 1 || state != "waiting" {
+			t.Errorf("the provider was asked %d times, %d failed handoffs, state %q; want 5, 1, waiting", calls.Load(), rows, state)
+		}
+		if !strings.Contains(text, "502") || !strings.Contains(text, "my card is 4111") || utf8.RuneCountInString(text) != 500 {
+			t.Errorf("the saved error is %d characters, %.80q; want 500, with the status and the answer", utf8.RuneCountInString(text), text)
+		}
+		got := logs.String()
+		if strings.Contains(got, "4111") || strings.Contains(got, "xxxx") {
+			t.Errorf("the log holds the provider's answer:\n%s", got)
+		}
+		for _, want := range []string{"try=1", "try=5", "502", "message="} {
+			if !strings.Contains(got, want) {
+				t.Errorf("the log lacks %q:\n%s", want, got)
+			}
+		}
+	})
+	t.Run("the AI", func(t *testing.T) {
+		db, fake, providerURL, deliver := system(t)
+		deliver("SM-1", customer, "What are your hours?")
+		w, model := quickly(app.Worker(db, providerURL)), &brokenAI{}
+		w.Handle = (&conversation.Handler{DB: db, AI: model}).Handle
+		runUntilDone(t, db, w)
+		rows, text, state := failedHandoffs(t, db)
+		if model.calls.Load() != 5 || rows != 1 || state != "waiting" || !strings.Contains(text, "the model is down") {
+			t.Errorf("the AI was asked %d times, %d failed handoffs, state %q, error %q; want 5, 1, waiting, its error",
+				model.calls.Load(), rows, state, text)
+		}
+		if n := len(fake.Sent()); n != 0 {
+			t.Errorf("%d replies sent; want 0", n)
+		}
+	})
+}
+
+// A provider that comes back before the tries run out costs the customer nothing but time.
+func TestAMessageThatFailsTwiceIsAnsweredOnce(t *testing.T) {
+	db, fake, _, deliver := system(t)
+	var calls atomic.Int32
+	flaky := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if calls.Add(1) <= 2 {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		fake.ServeHTTP(w, r)
+	}))
+	defer flaky.Close()
+	deliver("SM-1", customer, "What are your hours?")
+	runUntilDone(t, db, quickly(app.Worker(db, flaky.URL)))
+	rows, _, state := failedHandoffs(t, db)
+	if len(fake.Sent()) != 1 || calls.Load() != 3 || rows != 0 || state != "ai" {
+		t.Errorf("%d replies in %d calls, %d failed handoffs, state %q; want 1 in 3, 0, ai", len(fake.Sent()), calls.Load(), rows, state)
 	}
 }
 

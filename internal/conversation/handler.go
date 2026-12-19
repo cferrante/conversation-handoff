@@ -3,6 +3,7 @@ package conversation
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/google/uuid"
@@ -97,4 +98,16 @@ func (h *Handler) Handle(ctx context.Context, job queue.Job) error {
 		ConversationID: job.ConversationID, ReplyTo: job.MessageID,
 		From: to, To: customer, Body: text, Version: version,
 	})
+}
+
+// GiveUp hands a message that failed too many times to a person, with the last failure. What
+// another system answered is added here and nowhere else, since it can repeat the customer's
+// text and must stay out of the logs.
+func (h *Handler) GiveUp(ctx context.Context, job queue.Job, cause error) error {
+	text := cause.Error()
+	var answered interface{ Detail() string }
+	if errors.As(cause, &answered) {
+		text += ": " + answered.Detail()
+	}
+	return handoff.SaveFailed(ctx, h.DB, job.MessageID, text)
 }

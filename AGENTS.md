@@ -44,6 +44,8 @@ How work is done here: [CONTRIBUTING.md](CONTRIBUTING.md).
 | The AI never replies once a conversation is handed off | `sender`: `TestAReplyInFlightDuringAHandoffIsDropped`, `TestAReplyIsDroppedWheneverTheStateIsNotAI`; `app`: `TestADuplicateAQuestionThenAgentGetExactlyOneAIReply` |
 | A message sends its conversation to a person at most once, with the reason saved, and the AI never answers that message | `handoff`: `TestSavingTheSameMessageAgainChangesNothing`; `conversation`: `TestAHandoffIsSavedWholeOrNotAtAll`, `TestAMessageThatHandedOffIsLeftAloneAfterwards`, `TestAQuestionThatFailedIsNotAnsweredLater` |
 | Each inbound message gets at most one reply, and the AI is asked once for it | `sender`: `TestARedeliveredReplyIsNotSentAgain`, `TestAFailedProviderCallIsRetriedAndSentOnce`; `conversation`: `TestARecordedReplyIsPassedOnWithoutAskingTheAIAgain` |
+| A message that keeps failing is tried five times, then goes to a person with the error; a crash counts as a failure, a hand-back or an ordinary stop doesn't | `worker`: `TestAMessageThatAlwaysFailsIsGivenUpAfterItsWaits`, `TestAMessageThatCrashesTheWorkerIsGivenUpUnhandled`, `TestAnOrdinaryStopIsNotAFailure`; `queue` contract suite; `app`: `TestAMessageThatAlwaysFailsGoesToAPerson` |
+| The logs never hold a message's text or the provider's answer | `app`: `TestAFailedSendLogsNoCustomerText`, `TestAMessageThatAlwaysFailsGoesToAPerson` |
 | The signing secret comes from the environment only, never a flag | `config`: `TestSecretComesFromTheEnvironmentOnly` |
 
 ## Gotchas

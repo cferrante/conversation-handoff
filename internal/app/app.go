@@ -3,6 +3,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -27,6 +28,11 @@ const Lease = 30 * time.Second
 // the lease; the two are tuned together once real handler times exist (decision 006).
 const ReleaseDelay = time.Second
 
+// RetryWaits are the waits between a failed message's tries: five tries in all, then a person
+// has it, about 3 to 4 minutes after it came. They are starting values, to be tuned once there
+// are real failures to look at (decision 009).
+var RetryWaits = []time.Duration{5 * time.Second, 15 * time.Second, 45 * time.Second, 135 * time.Second}
+
 // API serves POST /webhook: the signature check, then the save.
 func API(db *pgxpool.Pool, secret []byte) http.Handler {
 	mux := http.NewServeMux()
@@ -42,7 +48,8 @@ func Worker(db *pgxpool.Pool, providerURL string) *worker.Worker {
 		AI:     ai.Stub{},
 		Sender: &sender.Sender{DB: db, Provider: &provider.HTTPClient{BaseURL: providerURL}},
 	}
-	return &worker.Worker{DB: db, Queue: &pgqueue.Queue{DB: db}, Handle: h.Handle, Lease: Lease, ReleaseDelay: ReleaseDelay}
+	return &worker.Worker{DB: db, Queue: &pgqueue.Queue{DB: db}, Handle: h.Handle, Lease: Lease, ReleaseDelay: ReleaseDelay,
+		RetryWaits: RetryWaits, GiveUp: h.GiveUp}
 }
 
 // Serve listens on 127.0.0.1:port until ctx ends, then shuts down within five seconds.
@@ -60,13 +67,18 @@ func Serve(ctx context.Context, port int, h http.Handler) error {
 	}
 }
 
-// RunWorker handles jobs until ctx ends, pausing briefly whenever none is ready. A failed job
-// is logged and left for its lease to run out, then tried again.
+// RunWorker handles jobs until ctx ends, pausing briefly whenever none is ready. Each failed
+// try is logged with its message and its number.
 func RunWorker(ctx context.Context, w *worker.Worker) {
 	for ctx.Err() == nil {
 		worked, err := w.RunOnce(ctx)
 		if err != nil && ctx.Err() == nil {
-			slog.Error("worker: job failed; it will be tried again", "err", err)
+			var try *worker.TryError
+			if errors.As(err, &try) {
+				slog.Error("worker: try failed", "job", try.Job, "message", try.Message, "try", try.Try, "of", try.Of, "err", err)
+			} else {
+				slog.Error("worker: run failed", "err", err)
+			}
 		}
 		if !worked {
 			select {
