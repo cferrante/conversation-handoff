@@ -164,10 +164,13 @@ func TestMalformedOrUnroutableMessagesAreRefused(t *testing.T) {
 		body string
 		want int
 	}{
-		"not JSON":             {`hello`, http.StatusBadRequest},
-		"no provider id":       {`{"from":"+15550100","to":"+15550199","body":"hi"}`, http.StatusBadRequest},
-		"no sender":            {`{"provider_message_id":"SM-2","to":"+15550199","body":"hi"}`, http.StatusBadRequest},
-		"to an unknown number": {`{"provider_message_id":"SM-3","from":"+15550100","to":"+15550000","body":"hi"}`, http.StatusUnprocessableEntity},
+		"not JSON":       {`hello`, http.StatusBadRequest},
+		"no provider id": {`{"from":"+15550100","to":"+15550199","body":"hi"}`, http.StatusBadRequest},
+		"no sender":      {`{"provider_message_id":"SM-2","to":"+15550199","body":"hi"}`, http.StatusBadRequest},
+		// A zero byte in an id isn't replaced: two ids could become the same one.
+		"a zero byte in the provider id":    {`{"provider_message_id":"SM-4\u0000","from":"+15550100","to":"+15550199","body":"hi"}`, http.StatusBadRequest},
+		"a zero byte in the brand's number": {`{"provider_message_id":"SM-5","from":"+15550100","to":"+15550199\u0000","body":"hi"}`, http.StatusBadRequest},
+		"to an unknown number":              {`{"provider_message_id":"SM-3","from":"+15550100","to":"+15550000","body":"hi"}`, http.StatusUnprocessableEntity},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if code := signedPost(t, h, tc.body); code != tc.want {
@@ -209,6 +212,26 @@ func TestACustomerNumberMustBeInE164Format(t *testing.T) {
 		if code := signedPost(t, h, from(fmt.Sprintf("SM-ok-%d", i), number)); code != http.StatusOK {
 			t.Errorf("from %q to a short code: %d; want 200", number, code)
 		}
+	}
+}
+
+// Postgres can't store a zero byte in text. A message holding one is saved with the byte
+// replaced: refused with a 5xx, it would be sent again and again and never saved.
+func TestAMessageWithAZeroByteIsSaved(t *testing.T) {
+	db, h := setup(t)
+	body := fmt.Sprintf(`{"provider_message_id":"SM-1","from":"+15550100","to":%q,"body":"a\u0000b"}`, brandNumber)
+	if code := signedPost(t, h, body); code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", code)
+	}
+	var text string
+	if err := db.QueryRow(context.Background(), "select body from messages").Scan(&text); err != nil {
+		t.Fatal(err)
+	}
+	if text != "a\uFFFDb" {
+		t.Fatalf("saved %q, want %q", text, "a\uFFFDb")
+	}
+	if n := count(t, db, "jobs"); n != 1 {
+		t.Fatalf("jobs: %d, want 1", n)
 	}
 }
 

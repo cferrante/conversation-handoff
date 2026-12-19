@@ -42,7 +42,7 @@ How the step is built, part by part, before any row.
 |---|---|---|---|---|
 | 003.1 | `docs/data-model.md` with today's eight tables, linked from `docs/decisions.md` and `AGENTS.md`; the migrations rule says it changes with each migration | None: documents only. Its tables and columns are compared with a migrated database | Every table and column matches, `schema_migrations` aside | ✅ |
 | 003.2 | Customer numbers in E.164 format: the webhook's check, and a migration for the database's | `(555) 0100` is saved today; the database accepts it too | Criterion 15; criterion 17 for a bad number | ✅ |
-| 003.3 | A zero byte in a message no longer stops it being saved | A message with one gets `503` | Criterion 16; in an id or the brand's number it gets `400` | Not started |
+| 003.3 | A zero byte in a message no longer stops it being saved | A message with one gets `503` | Criterion 16; in an id or the brand's number it gets `400` | ✅ |
 | 003.4 | The `handoffs` table and `internal/handoff`; a handoff word saves its row; a message with a row is left alone | `agent` leaves no row; its job run again after a hand-back moves the conversation to `waiting` again | Criteria 4 and 6, and 5 for `asked` | Not started |
 | 003.5 | Possible opt-outs held when saved | `please stop texting me` gets an AI reply, and so does the question queued ahead of it | Criteria 1, 2 and 3, and 5 for `possible_opt_out` | Not started |
 | 003.6 | The queue counts failures: `Fail`, `held_until`, and leases that ran out; new cases in the contract suite | A lease that ran out leaves the count at zero; a job handed back keeps it at zero | The contract suite passes with the new cases; criterion 11 for the hand-backs | Not started |
@@ -66,6 +66,10 @@ problem was found goes in the commit body, not here.
 | 003.2 | Passes | The queue's and the worker's tests, with phone numbers in place of uuids |
 | 003.2 | Break: the webhook's check removed | `from "(555) 0100": 503 "message not saved; retry"`: the database still refuses it, but the provider would retry |
 | 003.2 | Break: the database's check without its end anchor | `customer number "+1234567890123456": got <nil>`, and the same for a number ending in a newline |
+| 003.3 | Failed first | A zero byte in the message, in the provider's id and in the brand's number each gave `503` |
+| 003.3 | Passes | The message is saved as `a�b` with its job; the other two get `400`; `make verify-fast` |
+| 003.3 | Break: the byte dropped instead of replaced | `saved "ab", want "a�b"` |
+| 003.3 | Break: the provider's id not checked | `status = 503, want 400` |
 
 ## Deviations
 

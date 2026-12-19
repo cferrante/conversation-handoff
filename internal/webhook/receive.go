@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"regexp"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -47,6 +48,14 @@ func (rc *Receiver) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "provider_message_id, from and to are required", http.StatusBadRequest)
 		return
 	}
+	// Postgres can't store a zero byte in text, so saving one fails however often it is
+	// retried. In the message it is replaced; in an id or a number that could make two values
+	// the same, so it is refused.
+	if strings.Contains(in.ProviderMessageID+in.To, "\x00") {
+		http.Error(w, "provider_message_id and to can't hold a zero byte", http.StatusBadRequest)
+		return
+	}
+	in.Body = strings.ReplaceAll(in.Body, "\x00", "\uFFFD")
 	if !e164.MatchString(in.From) {
 		slog.Warn("webhook: refused, the sender's number isn't in E.164 format", "provider_message_id", in.ProviderMessageID)
 		http.Error(w, "from is not a phone number in E.164 format, such as +15550100", http.StatusUnprocessableEntity)
