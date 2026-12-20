@@ -15,7 +15,7 @@ type Asked struct {
 	Key          string // the API key, empty if none was sent
 	Model        string
 	Instructions string // the system message, which holds the facts
-	Customer     string // the customer's messages
+	Customer     string // the customer's messages, one to a line
 }
 
 // Response is what the fake does with a request.
@@ -43,8 +43,12 @@ func Always(r Response) *Server {
 	return &Server{Respond: func(int, Asked) Response { return r }}
 }
 
-// Answer is the text of a model that answers from the named facts.
+// Answer is the text of a model that answers from the named facts. It quotes the first one's
+// text, as the request gave it, or quotes nothing if the request has no such fact.
 func Answer(reply string, facts ...string) string { return text("answer", reply, facts) }
+
+// quoteMark stands for the quote in Answer's text until the server knows the request's facts.
+const quoteMark = "quote-of-the-first-fact"
 
 // Handoff is the text of a model that hands off, with a reply beside it if one is given.
 func Handoff(reply string) string { return text("handoff", reply, nil) }
@@ -53,7 +57,11 @@ func text(action, reply string, facts []string) string {
 	if facts == nil {
 		facts = []string{}
 	}
-	b, _ := json.Marshal(map[string]any{"action": action, "reply": reply, "facts": facts})
+	quote := ""
+	if action == "answer" {
+		quote = quoteMark
+	}
+	b, _ := json.Marshal(map[string]any{"asked": "", "quote": quote, "action": action, "reply": reply, "facts": facts})
 	return string(b)
 }
 
@@ -85,7 +93,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if m.Role == "system" {
 			a.Instructions += m.Content
 		} else {
-			a.Customer += m.Content
+			a.Customer = strings.TrimPrefix(a.Customer+"\n"+m.Content, "\n")
 		}
 	}
 	s.mu.Lock()
@@ -94,6 +102,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.mu.Unlock()
 
 	resp := s.Respond(call, a)
+	resp.Text = quoted(resp.Text, a.Instructions)
 	select {
 	case <-time.After(resp.After):
 	case <-r.Context().Done():
@@ -114,4 +123,23 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(out)
+}
+
+// quoted puts the text of the first fact an answer names in place of its quote mark. The
+// instructions list each fact on a line of its own, as name: text.
+func quoted(text, instructions string) string {
+	var answer struct {
+		Facts []string `json:"facts"`
+	}
+	if !strings.Contains(text, quoteMark) || json.Unmarshal([]byte(text), &answer) != nil {
+		return text
+	}
+	body := ""
+	for _, line := range strings.Split(instructions, "\n") {
+		if len(answer.Facts) > 0 && strings.HasPrefix(line, answer.Facts[0]+": ") {
+			body = strings.TrimPrefix(line, answer.Facts[0]+": ")
+		}
+	}
+	b, _ := json.Marshal(body)
+	return strings.Replace(text, `"`+quoteMark+`"`, string(b), 1)
 }

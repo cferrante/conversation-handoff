@@ -107,16 +107,24 @@ func TestTheRequestToTheModel(t *testing.T) {
 	if names := got.Format.JSONSchema.Schema.Properties.Facts.Items.Enum; len(names) != 0 {
 		t.Errorf("the format lists the facts' names, %q; want the model free to name one that doesn't exist", names)
 	}
-	if len(got.Messages) != 2 || got.Messages[0].Role != "system" || got.Messages[1].Role != "user" {
-		t.Fatalf("messages %+v; want the instructions, then the customer's", got.Messages)
+	// The model writes the question and the fact's words before it decides, so that deciding
+	// follows from them. An API that keeps the schema's order generates them in that order.
+	at := func(field string) int { return strings.Index(string(raw), `"`+field+`":{`) }
+	if a, q, d := at("asked"), at("quote"), at("action"); a < 0 || !(a < q && q < d) {
+		t.Errorf("the format's fields are at %d (asked), %d (quote), %d (action); want asked, then quote, then action", a, q, d)
+	}
+	// Each of the customer's messages is one of the request's, in order, so the model can tell
+	// which came last.
+	if len(got.Messages) != 3 || got.Messages[0].Role != "system" || got.Messages[1].Role != "user" || got.Messages[2].Role != "user" {
+		t.Fatalf("messages %+v; want the instructions, then each of the customer's", got.Messages)
 	}
 	for _, want := range []string{"hours", "Open 9 to 6.", "returns", "Within 30 days.", "320"} {
 		if !strings.Contains(got.Messages[0].Content, want) {
 			t.Errorf("the instructions don't hold %q", want)
 		}
 	}
-	if strings.Contains(got.Messages[0].Content, "exchange") || got.Messages[1].Content != "can I return this?\nsorry, I meant exchange" {
-		t.Errorf("the customer's part is %q; want both messages in order, there only", got.Messages[1].Content)
+	if strings.Contains(got.Messages[0].Content, "exchange") || got.Messages[1].Content != "can I return this?" || got.Messages[2].Content != "sorry, I meant exchange" {
+		t.Errorf("the customer's messages are %q and %q; want each in order, there only", got.Messages[1].Content, got.Messages[2].Content)
 	}
 }
 
@@ -135,7 +143,7 @@ func TestWithNoKeyNoneIsSent(t *testing.T) {
 // What the model decided, and criterion 26: the tokens as the API reports them, or that it didn't.
 func TestAnAnswerOrAHandoffAndItsTokens(t *testing.T) {
 	counted := ai.Tokens{Read: 205, Written: 21, Reported: true}
-	answer := `{"action":"answer","reply":" We open at 9. ","facts":["hours"]}`
+	answer := `{"asked":"when do you open?","quote":" open 9  TO 6","action":"answer","reply":" We open at 9. ","facts":["hours"]}`
 	noCounts := func(usage string) string {
 		return `{"choices":[{"finish_reason":"stop","message":{"content":"{\"action\":\"handoff\",\"reply\":\"\",\"facts\":[]}"}}]` + usage + `}`
 	}
@@ -170,7 +178,12 @@ func TestAnAnswerThatCantBeAcceptedIsAFailedTry(t *testing.T) {
 		"an empty answer":               {said(`{"action":"answer","reply":" \n","facts":["hours"]}`, "stop"), "is empty"},
 		"too long":                      {said(`{"action":"answer","reply":"`+long+`","facts":["hours"]}`, "stop"), "321 characters; the limit is 320"},
 		"cut off":                       {said(`{"action":"answer","reply":"We open`, "length"), "cut off"},
-		"cut off, yet it parses":        {said(`{"action":"answer","reply":"We open at 9.","facts":["hours"]}`, "length"), "cut off"},
+		"cut off, yet it parses":        {said(`{"asked":"x","quote":"Open 9 to 6.","action":"answer","reply":"We open at 9.","facts":["hours"]}`, "length"), "cut off"},
+		"no quote":                      {said(`{"asked":"x","quote":" ","action":"answer","reply":"Yes, 4111.","facts":["hours"]}`, "stop"), "quotes no fact"},
+		"no quote at all":               {said(`{"action":"answer","reply":"Yes, 4111.","facts":["hours"]}`, "stop"), "quotes no fact"},
+		"a made-up quote":               {said(`{"asked":"x","quote":"Open 9 to 6, card 4111.","action":"answer","reply":"Yes.","facts":["hours"]}`, "stop"), "its quote isn't in the facts it names"},
+		"a fact it didn't name":         {said(`{"asked":"x","quote":"Within 30 days.","action":"answer","reply":"Yes, 4111.","facts":["hours"]}`, "stop"), "its quote isn't in the facts it names"},
+		"words from two facts":          {said(`{"asked":"x","quote":"Open 9 to 6. Within 30 days.","action":"answer","reply":"Yes, 4111.","facts":["hours","returns"]}`, "stop"), "its quote isn't in the facts it names"},
 		"no choices":                    {`{"choices":[]}`, "isn't in the format"},
 		"an answer that isn't an API's": {"<html>4111</html>", "isn't in the format"},
 	} {
@@ -183,7 +196,7 @@ func TestAnAnswerThatCantBeAcceptedIsAFailedTry(t *testing.T) {
 			t.Errorf("%s: the error's detail is %q; want what the model wrote, for the person", name, detail(err))
 		}
 	}
-	c, _ := model(t, http.StatusOK, said(`{"action":"answer","reply":"`+long[2:]+`","facts":["hours"]}`, "stop"))
+	c, _ := model(t, http.StatusOK, said(`{"asked":"hi","quote":"Within 30 days","action":"answer","reply":"`+long[2:]+`","facts":["hours","returns"]}`, "stop"))
 	if got, err := c.Reply(context.Background(), question("hi")); err != nil || got.Reply != long[2:] {
 		t.Errorf("320 characters: error %v; want them accepted", err)
 	}
