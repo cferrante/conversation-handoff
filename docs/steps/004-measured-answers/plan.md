@@ -1,0 +1,82 @@
+# Step 004: Measured answers, plan
+
+Milestone: M3 · Step: 004 · Status: In progress
+
+Spec: [spec.md](spec.md). Each Work row is one logical change, cited by its ID in commits,
+deviations and review findings; every acceptance criterion has a row and a test. A status of
+✅ counts as Done. Rows run in the order the work is done; a row added mid-step goes where it is
+done, and numbers never change.
+
+## Approach
+
+How the step is built, part by part, before any row.
+
+| Part | How |
+|---|---|
+| What the AI is asked | `ai.Request` holds the brand's facts, its first handoff word and the unanswered messages in order. The handler reads them from the database, so a replier needs no database and `make eval` can use the same one |
+| What the AI returns | An answer, or a handoff, instead of plain text. The handler sends the first and saves the second as `no_answer` |
+| Unanswered messages | Those saved after the last message of the conversation that has a reply or a handoff row, up to the one being handled, in the order of `jobs.seq`. The handler leaves a message without a reply if a newer one is saved; the sender checks that again while it holds the conversation's row. Neither check applies to a reply already recorded |
+| The model client | In `internal/ai`, with the standard library only: `POST {MODEL_URL}/chat/completions`, temperature 0, the format as a JSON schema that lists the brand's fact names, and 1,000 tokens at most. The instructions and facts are the system message; the customer's messages are a separate user message. It follows no redirect |
+| Checking the answer | A pure function of the model's text and the fact names, tested without a server |
+| Errors | The provider client's way of keeping another system's answer out of an error's text moves to a package that both clients use |
+| Time limits | Constants beside each other in `internal/app`. The lease is written as the sum of the model's limit, the provider's and 20 s, so it can't fall behind them |
+| `make run` | `scripts/run` builds, then runs a small `cmd/modelcheck` when a model is set: one short request through the same client. Only then does it start the services |
+| `make eval` | `cmd/eval` and `internal/eval`. The cases and the sample store's facts are one JSON file. Each case goes through `intent.Classify`, then the model client |
+| A model for the tests | `internal/fakemodel`, an HTTP server that gives the answers it is told to; `cmd/fakemodel` runs it for `scripts/run_test.sh` |
+
+## Known pitfalls, handled up front
+
+| Pitfall | Handled in |
+|---|---|
+| Answering messages together changes step 003's criterion 7. Today, when two messages wait and sending fails, the first is tried five times and goes to a person. Now the first is left for the second, whose reply covers both, so the second is tried five times and goes to a person | 004.4: 003's spec gets an "Amended" line, and its test changes in the same commit. A new case sends the second message only after the first has failed five times, which works as before |
+| It also changes step 001's end-to-end test, which queues a question and then `agent` before a worker runs. Today the question gets a reply first; now it gets none. That step's spec doesn't change: its criterion 6 already says a handoff word stops a reply in flight | 004.4: the test changes in the same commit. A new case sends `agent` only after the question was answered, which works as before |
+| A drop that looks at any newer message could take back a reply the provider may already have | 004.4: a recorded reply skips the check; criterion 25 |
+| Opting out while the model works, then a handoff by the model: a person would be asked to write to someone who opted out | 004.2: the `no_answer` statement saves nothing for a number that has opted out |
+| `MODEL_URL` or `MODEL_NAME` exported in the shell of whoever runs `make verify` | 004.5: the Go tests pass their own environment, and the scripts' tests unset both; tried with both exported |
+| A key could reach a log through an error that prints the request | 004.6: a test uses a known key and searches the logs, the errors and the output for it |
+| An API accepts the format setting and ignores it | 004.6: the instructions state the format too, and the code checks every answer |
+| Tests that wait out 60 s | 004.6, 004.7: the limit is a field, set to milliseconds in tests; one test checks the real values |
+| The sample gives up after 15 s, before a slow first answer | 004.8: the model check has already loaded the model, and the sample waits longer than one model call |
+| The fake model is mistaken for a real one in the results | 004.9: the evaluation's tests write to a temporary file, never to `docs/evaluation.md` |
+| The instructions are tuned until these cases pass and no others would | 004.9 commits the cases and the bar before 004.10 tunes anything. A case changed after that is a deviation, with the reason |
+| None of the three models meets the bar | 004.10: the instructions first, then another model, each download agreed first. The step stays open |
+
+## Work
+
+| ID | Work | Test that must fail first | Done when | Status |
+|---|---|---|---|---|
+| 004.1 | The `brand_facts` table (migration 0008), and reading one brand's facts with the 2,000-character limit; `docs/data-model.md` | The table doesn't exist; then facts of 2,001 characters are returned | One brand's facts are read and no other's; too many is an error that names the limit | Not started |
+| 004.2 | The reason `no_answer` (migration 0009), its words in `make waiting`, and nothing saved for a number that has opted out; `docs/data-model.md` | The database refuses the reason; a handoff is saved after `STOP` | Criterion 19; criterion 15 for the handoff after `STOP` | Not started |
+| 004.3 | The AI gets the facts and messages, and returns an answer or a handoff; the handler acts on both. The stub still answers | A handoff from the AI is sent to the customer as a reply | Criterion 10; the sample conversation is unchanged | Not started |
+| 004.4 | Unanswered messages get one reply together: the check before asking and the one before sending; an "Amended" line in 003's spec; the invariants in `AGENTS.md` | Two queued questions get two replies; a question gets its reply though `agent` arrived while the AI worked | Criteria 15 and 22 to 25 | Not started |
+| 004.5 | The settings `MODEL_URL`, `MODEL_NAME` and `MODEL_API_KEY`; the worker says at start which AI it uses | One of the two set alone is accepted | Criterion 6 for the worker; criterion 7 for the flag | Not started |
+| 004.6 | The model client: the request, the checks on the answer, the notice, the limits, the token counts, and errors that keep the API's text apart | An answer that names no fact is accepted; the key follows a redirect | Criteria 8 and 9, 11, 16 and 17 at the client, and 7, 12, 14 and 26 for a call | Not started |
+| 004.7 | The worker uses the model when one is set: the lease, the log line for each call; the architecture diagram's text and `AGENTS.md` | The lease is shorter than the two limits together; a question with a model set gets the stub's reply | Criteria 7, 9 to 14, 16 to 18 and 26, end to end against the fake model | Not started |
+| 004.8 | `make run` with and without a model: the check before it starts, the names in the output, the sample brand's facts, the third customer | The output doesn't say the replies are a stub's; a missing model is found only after the services start | Criteria 1 to 4, and 6 for `make run` | Not started |
+| 004.9 | `make eval`: the 28 cases, their checks, and the results file | A known wrong answer is marked as passed; a failed call is left out | Criteria 5 and 20, and 26 for the results; a second model's run leaves the first one's alone | Not started |
+| 004.10 | Run it on `granite4:micro`, `llama3.2:3b` and `llama3.1`, tune the instructions, and commit the results | None: measured, not tested. The first run of each model, before any tuning, goes in Evidence | Criterion 21, the README aside: a model meets the bar | Not started |
+| 004.11 | The README: how to turn a model on, the suggested model and its download size, a dated sample conversation, the results | None: documents only. Its commands are run as written | The rest of criterion 21; each command gives the output shown | Not started |
+| 004.12 | Close the step and M3: review in a fresh context, findings recorded, the README's Status and the roadmap updated, `CHANGELOG.md` section 0.3.0 | None: documents only | Every finding has an outcome; `make verify` and the Mac check pass | Not started |
+
+## Evidence
+
+What each row's checks showed, one check per line: results and pointers only. Checks are
+named Failed first, Passed first time, Passes, Break: *what was broken*, and Measured. How a
+problem was found goes in the commit body, not here.
+
+| ID | Check | Result |
+|---|---|---|
+| 004.1 | Failed first | Not run yet |
+
+## Deviations
+
+| # | Deviation | Why |
+|---|---|---|
+
+## Review findings
+
+Each finding is reproduced first. Outcomes read "Fixed in `commit`: …", "Skipped: why" or
+"No change needed: why".
+
+| # | Finding | Outcome |
+|---|---|---|
