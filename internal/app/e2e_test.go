@@ -24,6 +24,7 @@ import (
 	"github.com/cferrante/conversation-handoff/internal/conversation"
 	"github.com/cferrante/conversation-handoff/internal/fakeprovider"
 	"github.com/cferrante/conversation-handoff/internal/provider"
+	"github.com/cferrante/conversation-handoff/internal/queue"
 	"github.com/cferrante/conversation-handoff/internal/sender"
 	"github.com/cferrante/conversation-handoff/internal/testdb"
 	"github.com/cferrante/conversation-handoff/internal/waiting"
@@ -321,6 +322,28 @@ func runUntilDone(t *testing.T, db *pgxpool.Pool, w *worker.Worker) {
 	}
 	if n != 0 {
 		t.Errorf("%d jobs still pending after ten seconds", n)
+	}
+}
+
+// A try that failed is logged even when the worker is stopped just after it: the stop isn't why it
+// failed.
+func TestAFailedTryIsLoggedThoughTheWorkerStopsJustAfter(t *testing.T) {
+	db, _, providerURL, deliver := system(t)
+	deliver("SM-1", customer, "What are your hours?")
+	logs := captureLogs(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	w := app.Worker(db, providerURL, ai.Stub{})
+	w.RetryWaits = nil // one try only, so it fails and is given up at once
+	w.Handle = func(context.Context, queue.Job) error { return errors.New("the provider is down") }
+	giveUp := w.GiveUp
+	w.GiveUp = func(ctx context.Context, job queue.Job, cause error) error {
+		defer cancel() // the worker is stopped as the try's failure is being recorded
+		return giveUp(ctx, job, cause)
+	}
+	app.RunWorker(ctx, w)
+	if got := logs.String(); !strings.Contains(got, `msg="worker: try failed"`) || !strings.Contains(got, "try=1") {
+		t.Errorf("the log lacks the failed try:\n%s", got)
 	}
 }
 

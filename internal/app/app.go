@@ -88,13 +88,14 @@ func Serve(ctx context.Context, port int, h http.Handler) error {
 func RunWorker(ctx context.Context, w *worker.Worker) {
 	for ctx.Err() == nil {
 		worked, err := w.RunOnce(ctx)
-		if err != nil && ctx.Err() == nil {
-			var try *worker.TryError
-			if errors.As(err, &try) {
-				slog.Error("worker: try failed", "job", try.Job, "message", try.Message, "try", try.Try, "of", try.Of, "err", err)
-			} else {
-				slog.Error("worker: run failed", "err", err)
-			}
+		// A failed try is logged even if the worker was stopped meanwhile: the stop isn't why it
+		// failed. Any other error is skipped once stopping, which may have caused it.
+		var try *worker.TryError
+		switch {
+		case errors.As(err, &try):
+			slog.Error("worker: try failed", "job", try.Job, "message", try.Message, "try", try.Try, "of", try.Of, "err", err)
+		case err != nil && ctx.Err() == nil:
+			slog.Error("worker: run failed", "err", err)
 		}
 		if !worked {
 			select {
