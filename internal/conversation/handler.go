@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/cferrante/conversation-handoff/internal/ai"
+	"github.com/cferrante/conversation-handoff/internal/facts"
 	"github.com/cferrante/conversation-handoff/internal/handoff"
 	"github.com/cferrante/conversation-handoff/internal/intent"
 	"github.com/cferrante/conversation-handoff/internal/queue"
@@ -91,13 +92,37 @@ func (h *Handler) Handle(ctx context.Context, job queue.Job) error {
 	var text string
 	if recorded != nil {
 		text = *recorded
-	} else if text, err = h.AI.Reply(ctx, ai.Request{Text: body}); err != nil {
-		return fmt.Errorf("conversation: AI reply: %w", err)
+	} else {
+		answer, err := h.ask(ctx, brand, words, body)
+		if err != nil {
+			return err
+		}
+		if answer.Handoff {
+			return handoff.Save(ctx, h.DB, job.MessageID, handoff.NoAnswer)
+		}
+		text = answer.Reply
 	}
 	return h.Sender.Send(ctx, Reply{
 		ConversationID: job.ConversationID, ReplyTo: job.MessageID,
 		From: to, To: customer, Body: text, Version: version,
 	})
+}
+
+// ask gives the AI the message with everything it may answer from: the brand's own facts.
+func (h *Handler) ask(ctx context.Context, brand uuid.UUID, handoffWords []string, body string) (ai.Answer, error) {
+	known, err := facts.ForBrand(ctx, h.DB, brand)
+	if err != nil {
+		return ai.Answer{}, fmt.Errorf("conversation: %w", err)
+	}
+	req := ai.Request{Facts: known, Messages: []string{body}}
+	if len(handoffWords) > 0 {
+		req.HandoffWord = handoffWords[0]
+	}
+	answer, err := h.AI.Reply(ctx, req)
+	if err != nil {
+		return ai.Answer{}, fmt.Errorf("conversation: AI reply: %w", err)
+	}
+	return answer, nil
 }
 
 // GiveUp hands a message that failed too many times to a person, with the last failure. What

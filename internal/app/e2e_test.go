@@ -332,9 +332,9 @@ func failedHandoffs(t *testing.T, db *pgxpool.Pool) (rows int, errText, state st
 
 type brokenAI struct{ calls atomic.Int32 }
 
-func (b *brokenAI) Reply(context.Context, ai.Request) (string, error) {
+func (b *brokenAI) Reply(context.Context, ai.Request) (ai.Answer, error) {
 	b.calls.Add(1)
-	return "", errors.New("the model is down")
+	return ai.Answer{}, errors.New("the model is down")
 }
 
 // The waits are set values; five tries follow from there being four of them.

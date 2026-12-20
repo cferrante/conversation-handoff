@@ -2,6 +2,8 @@ package conversation_test
 
 import (
 	"context"
+	"reflect"
+	"strings"
 	"sync"
 	"testing"
 
@@ -10,6 +12,7 @@ import (
 
 	"github.com/cferrante/conversation-handoff/internal/ai"
 	"github.com/cferrante/conversation-handoff/internal/conversation"
+	"github.com/cferrante/conversation-handoff/internal/facts"
 	"github.com/cferrante/conversation-handoff/internal/queue"
 	"github.com/cferrante/conversation-handoff/internal/testdb"
 )
@@ -20,12 +23,20 @@ const (
 	otherNumber = "+15550198"
 )
 
-// fakeAI counts calls and answers with a fixed reply.
-type fakeAI struct{ calls int }
+// fakeAI counts calls, keeps the last request, and gives answer, or a fixed reply if it is empty.
+type fakeAI struct {
+	calls  int
+	asked  ai.Request
+	answer ai.Answer
+}
 
-func (f *fakeAI) Reply(context.Context, ai.Request) (string, error) {
+func (f *fakeAI) Reply(_ context.Context, req ai.Request) (ai.Answer, error) {
 	f.calls++
-	return "an AI reply", nil
+	f.asked = req
+	if f.answer == (ai.Answer{}) {
+		return ai.Answer{Reply: "an AI reply"}, nil
+	}
+	return f.answer, nil
 }
 
 // fakeSender records what it is asked to send.
@@ -301,5 +312,69 @@ func TestAPossibleOptOutWithoutARowIsHeldByTheWorker(t *testing.T) {
 	}
 	if s, _ := f.state(); s != "waiting" || f.ai.calls != 0 {
 		t.Errorf("state %q, AI calls %d; want waiting, 0", s, f.ai.calls)
+	}
+}
+
+func (f *fixture) fact(brand uuid.UUID, name, body string) {
+	f.t.Helper()
+	f.exec("insert into brand_facts (id, tenant_id, brand_id, name, body) values ($1, $2, $3, $4, $5)",
+		uuid.Must(uuid.NewV7()), f.tenant, brand, name, body)
+}
+
+// The AI is given the message, the brand's facts and no other brand's, and the first of the
+// brand's handoff words, which it can offer the customer.
+func TestTheAIIsGivenTheMessageAndTheBrandsFacts(t *testing.T) {
+	for name, tc := range map[string]struct {
+		words []string
+		want  string
+	}{"the default words": {nil, "agent"}, "its own word": {[]string{"team", "staff"}, "team"}, "no words": {[]string{}, ""}} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t, tc.words)
+			other := uuid.Must(uuid.NewV7())
+			f.exec("insert into brands (id, tenant_id, name) values ($1, $2, 'other')", other, f.tenant)
+			f.fact(f.brand, "hours", "9 to 6.")
+			f.fact(other, "hours", "Always open.")
+			f.receive(firstNumber, "what are your hours?")
+			want := ai.Request{Facts: []facts.Fact{{Name: "hours", Body: "9 to 6."}}, HandoffWord: tc.want, Messages: []string{"what are your hours?"}}
+			if !reflect.DeepEqual(f.ai.asked, want) {
+				t.Errorf("the AI was given %+v; want %+v", f.ai.asked, want)
+			}
+		})
+	}
+}
+
+// Criterion 10: when the AI hands a message off, nothing is sent, a reply it wrote beside it
+// included, and the conversation waits for a person with the reason. The job is done, and
+// running it again asks no one.
+func TestTheAIHandingOffSendsNothingAndKeepsTheReason(t *testing.T) {
+	for name, answer := range map[string]ai.Answer{
+		"with no reply":          {Handoff: true},
+		"with a reply beside it": {Handoff: true, Reply: "Sorry, I can't help with that."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t, nil)
+			f.ai.answer = answer
+			msg := f.receive(firstNumber, "do you sell gift cards?")
+			if len(f.sender.sent) != 0 {
+				t.Errorf("sent %+v; want nothing", f.sender.sent)
+			}
+			if s, v := f.state(); s != "waiting" || v != 2 || f.reason(msg) != "no_answer" {
+				t.Errorf("state %q version %d, reason %q; want waiting, 2, no_answer", s, v, f.reason(msg))
+			}
+			if err := f.handle(msg); err != nil || f.ai.calls != 1 {
+				t.Errorf("run again: error %v, AI calls %d; want none, 1", err, f.ai.calls)
+			}
+		})
+	}
+}
+
+// Criterion 17: too many facts are never sent in part. The try fails with an error that names
+// the limit, and the AI isn't asked.
+func TestTooManyFactsFailTheTryWithoutAskingTheAI(t *testing.T) {
+	f := newFixture(t, nil)
+	f.fact(f.brand, "history", strings.Repeat("x", 2000))
+	err := f.handle(f.store(firstNumber, "what are your hours?"))
+	if err == nil || !strings.Contains(err.Error(), "2000") || f.ai.calls != 0 || len(f.sender.sent) != 0 {
+		t.Errorf("error %v, AI calls %d, replies %d; want an error that names 2000, 0, 0", err, f.ai.calls, len(f.sender.sent))
 	}
 }
