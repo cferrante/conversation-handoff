@@ -102,7 +102,7 @@ erDiagram
         uuid brand_id FK
         uuid conversation_id FK
         uuid message_id FK,UK "the message that caused it"
-        text reason "asked, possible_opt_out or failed"
+        text reason "asked, possible_opt_out, failed or no_answer"
         text error "only when failed"
         timestamptz created_at
     }

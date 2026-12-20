@@ -162,8 +162,8 @@ func TestAnUpgradeStopsAtABadlyFormedCustomerNumber(t *testing.T) {
 	}
 }
 
-// A database made by the last release, 0.1.0, keeps every row when it is upgraded.
-func TestAnUpgradeFromTheLastReleaseKeepsEveryRow(t *testing.T) {
+// A database made by the first release, 0.1.0, keeps every row when it is upgraded.
+func TestAnUpgradeFromTheFirstReleaseKeepsEveryRow(t *testing.T) {
 	ctx := context.Background()
 	db := testdb.New(t)
 	exec := func(sql string, args ...any) {
@@ -217,5 +217,72 @@ func TestAnUpgradeFromTheLastReleaseKeepsEveryRow(t *testing.T) {
 	var failures int
 	if err := db.QueryRow(ctx, "select failures from jobs").Scan(&failures); err != nil || failures != 0 {
 		t.Errorf("the old job has %d failures (%v); want 0, whatever its attempts", failures, err)
+	}
+}
+
+// Criterion 19: a database made by the last release, 0.2.0, keeps its handoffs of every reason,
+// and the new reason is accepted. One that isn't a reason is still refused.
+func TestAnUpgradeFromTheLastReleaseKeepsEveryHandoff(t *testing.T) {
+	ctx := context.Background()
+	db := testdb.New(t)
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := db.Exec(ctx, sql, args...); err != nil {
+			t.Fatalf("%.60s: %v", sql, err)
+		}
+	}
+	exec("create table schema_migrations (name text primary key, applied_at timestamptz not null default now())")
+	for _, name := range []string{"0001_initial.sql", "0002_message_to_number.sql", "0003_outbound_sent_at.sql",
+		"0004_customer_number_is_e164.sql", "0005_handoffs.sql", "0006_job_failures.sql", "0007_waiting_since.sql"} {
+		sql, err := os.ReadFile("migrations/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		exec(string(sql))
+		exec("insert into schema_migrations (name) values ($1)", "migrations/"+name)
+	}
+	tenant, brand, conv := conversation(t, db)
+	exec("update conversations set state = 'waiting', version = 2, waiting_since = now()")
+	handOff := func(reason string, errText *string) error {
+		t.Helper()
+		msg := newID(t)
+		exec(`insert into messages (id, tenant_id, brand_id, conversation_id, provider_message_id, to_number, body)
+			values ($1, $2, $3, $4, $5, '+15550199', 'hello')`, msg, tenant, brand, conv, msg.String())
+		_, err := db.Exec(ctx, `insert into handoffs (id, tenant_id, brand_id, conversation_id, message_id, reason, error)
+			values ($1, $2, $3, $4, $5, $6, $7)`, newID(t), tenant, brand, conv, msg, reason, errText)
+		return err
+	}
+	failure := "an error"
+	for reason, errText := range map[string]*string{"asked": nil, "possible_opt_out": nil, "failed": &failure} {
+		if err := handOff(reason, errText); err != nil {
+			t.Fatalf("%s: %v", reason, err)
+		}
+	}
+	rows := func() string {
+		t.Helper()
+		var text string
+		if err := db.QueryRow(ctx, `select string_agg(r, ' ' order by r) from (
+			select to_jsonb(h)::text r from handoffs h union all select to_jsonb(c)::text from conversations c
+			union all select to_jsonb(m)::text from messages m) all_rows`).Scan(&text); err != nil {
+			t.Fatal(err)
+		}
+		return text
+	}
+	before := rows()
+	if err := schema.Migrate(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	if after := rows(); after != before {
+		t.Errorf("the rows changed:\n%s\nwere:\n%s", after, before)
+	}
+	if err := handOff("no_answer", nil); err != nil {
+		t.Errorf("no_answer: %v; want it accepted", err)
+	}
+	if err := handOff("no_answer", &failure); err == nil {
+		t.Error("no_answer with an error was accepted; only a failure has one")
+	}
+	var pg *pgconn.PgError
+	if err := handOff("other", nil); !errors.As(err, &pg) || pg.Code != "23514" {
+		t.Errorf("a reason that isn't one: got %v, want a check violation (23514)", err)
 	}
 }

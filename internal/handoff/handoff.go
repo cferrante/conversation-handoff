@@ -17,6 +17,7 @@ const (
 	Asked          Reason = "asked"            // the customer used one of the brand's handoff words
 	PossibleOptOut Reason = "possible_opt_out" // it may be an opt-out written in a sentence
 	Failed         Reason = "failed"           // handling it failed too many times
+	NoAnswer       Reason = "no_answer"        // the AI has no answer for it in the brand's facts
 )
 
 // MaxError is how many characters of a failure's error are kept.
@@ -29,7 +30,9 @@ type DB interface {
 
 // saveSQL is one statement, so the row and the move are saved together or not at all. A
 // message that already has a row adds nothing and moves nothing. Nor does a failed one whose
-// reply the provider confirmed: the customer has the answer, whatever went wrong after it.
+// reply the provider confirmed: the customer has the answer, whatever went wrong after it. Nor
+// does one the AI had no answer for, once the customer has opted out: that can happen while the
+// AI works, and no one should be asked to write to them.
 // Only state ai moves to waiting: in any other state a person already has, or is getting, the
 // conversation.
 const saveSQL = `
@@ -39,6 +42,9 @@ with saved as (
     where m.id = $2
       and ($3 <> 'failed' or not exists (
           select 1 from outbound_messages o where o.reply_to = m.id and o.sent_at is not null))
+      and ($3 <> 'no_answer' or not exists (
+          select 1 from opt_outs x join conversations v on v.brand_id = x.brand_id and v.customer_number = x.customer_number
+          where v.id = m.conversation_id))
     on conflict (message_id) do nothing
     returning conversation_id)
 update conversations c set state = 'waiting', version = c.version + 1, waiting_since = now()

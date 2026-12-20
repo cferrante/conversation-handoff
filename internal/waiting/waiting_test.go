@@ -77,6 +77,7 @@ func TestEveryWaitingConversationIsListedWithItsReasons(t *testing.T) {
 	first := f.conversation("+15550102", "waiting")
 	f.handoff(first, "failed", "my order?", "provider: send: answered 502 Bad Gateway: busy", nine.Add(2*time.Hour))
 	f.handoff(first, "asked", "agent", "", nine)
+	f.handoff(first, "no_answer", "do you sell gift cards?", "", nine.Add(time.Hour))
 	f.conversation("+15550101", "waiting")
 	back := f.conversation("+15550104", "ai")
 	f.handoff(back, "asked", "human", "", nine)
@@ -88,6 +89,7 @@ func TestEveryWaitingConversationIsListedWithItsReasons(t *testing.T) {
    no reason was recorded
 2. +15550102, Sample Brand, waiting since 2026-12-19 09:00
    2026-12-19 09:00  asked for a person: "agent"
+   2026-12-19 10:00  the AI had no answer for it: "do you sell gift cards?"
    2026-12-19 11:00  kept failing: "my order?"
                      error: "provider: send: answered 502 Bad Gateway: busy"
 3. +15550103, Sample Brand, waiting since 2026-12-19 10:00

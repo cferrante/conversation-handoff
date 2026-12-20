@@ -132,3 +132,44 @@ func TestAFailureInAWaitingConversationKeepsItsReason(t *testing.T) {
 		t.Errorf("%d rows, reason %q, state %q version %d; want 1, failed, waiting, 2", rows, reason, state, version)
 	}
 }
+
+// Criterion 10, the saving part: the AI handing a message off saves its reason and the move.
+func TestNoAnswerSendsTheConversationToAPerson(t *testing.T) {
+	db, _, msg := message(t)
+	if err := handoff.Save(context.Background(), db, msg, handoff.NoAnswer); err != nil {
+		t.Errorf("Save: %v", err)
+	}
+	if rows, reason, _, state := saved(t, db, msg); rows != 1 || reason != "no_answer" || state != "waiting" {
+		t.Errorf("%d rows, reason %q, state %q; want 1, no_answer, waiting", rows, reason, state)
+	}
+}
+
+// Criterion 15: the customer texts STOP while the AI works on a question, and then the AI hands
+// the question off. No one should be asked to write to them. Only an opt-out of this brand by
+// this number counts, and the other reasons are kept as before.
+func TestNoAnswerAfterAnOptOutSavesNothing(t *testing.T) {
+	const optOut = "insert into opt_outs (tenant_id, brand_id, customer_number) select tenant_id, "
+	for name, tc := range map[string]struct {
+		optOut string
+		reason handoff.Reason
+		rows   int
+		state  string
+	}{
+		"opted out":                      {optOut + "id, '+15550100' from brands where name = 'b'", handoff.NoAnswer, 0, "ai"},
+		"another number opted out":       {optOut + "id, '+15550101' from brands where name = 'b'", handoff.NoAnswer, 1, "waiting"},
+		"opted out of another brand":     {optOut + "id, '+15550100' from brands where name = 'other'", handoff.NoAnswer, 1, "waiting"},
+		"opted out, but asked for human": {optOut + "id, '+15550100' from brands where name = 'b'", handoff.Asked, 1, "waiting"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			db, exec, msg := message(t)
+			exec("insert into brands (id, tenant_id, name) select $1, id, 'other' from tenants", uuid.Must(uuid.NewV7()))
+			exec(tc.optOut)
+			if err := handoff.Save(context.Background(), db, msg, tc.reason); err != nil {
+				t.Errorf("Save: %v", err)
+			}
+			if rows, _, _, state := saved(t, db, msg); rows != tc.rows || state != tc.state {
+				t.Errorf("%d handoffs, state %q; want %d, %s", rows, state, tc.rows, tc.state)
+			}
+		})
+	}
+}

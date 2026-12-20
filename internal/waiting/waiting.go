@@ -20,6 +20,7 @@ var reasons = map[string]string{
 	"asked":            "asked for a person",
 	"possible_opt_out": "may be an opt-out",
 	"failed":           "kept failing",
+	"no_answer":        "the AI had no answer for it",
 }
 
 // listSQL gives one row per reason, and one without a reason for a conversation that has none.
