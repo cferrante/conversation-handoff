@@ -4,6 +4,8 @@
 # of step 002: it starts nothing when a port is in use or can't be checked.
 set -u
 cd "$(dirname "$0")/.." || exit 1
+# A model chosen in the caller's shell has no part in these tests.
+unset MODEL_URL MODEL_NAME MODEL_API_KEY
 fails=0
 out=$(mktemp)
 listening=$(mktemp)

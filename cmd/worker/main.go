@@ -26,6 +26,10 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	replier, what, err := app.ChooseAI(c.Model)
+	if err != nil {
+		return err
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	db, err := pgxpool.New(ctx, c.DatabaseURL)
@@ -34,6 +38,7 @@ func run() error {
 	}
 	defer db.Close()
 	fmt.Fprintf(os.Stderr, "worker: sending through %s\n", c.ProviderURL)
-	app.RunWorker(ctx, app.Worker(db, c.ProviderURL))
+	fmt.Fprintf(os.Stderr, "worker: answering with %s\n", what)
+	app.RunWorker(ctx, app.Worker(db, c.ProviderURL, replier))
 	return nil
 }

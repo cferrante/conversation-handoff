@@ -50,7 +50,7 @@ How the step is built, part by part, before any row.
 | 004.3 | The AI gets the facts and messages, and returns an answer or a handoff; the handler acts on both. The stub still answers | A handoff from the AI is sent to the customer as a reply | Criterion 10; the sample conversation is unchanged | ✅ |
 | 004.13 | The sender sees an opt-out that is saved while it waits for the conversation; `AGENTS.md`. Found while building 004.4, whose check works the same way; release 0.2.0 has it too | A reply goes out after a `STOP` saved during the check | Criterion 15 for `STOP`, at that moment | ✅ |
 | 004.4 | Unanswered messages get one reply together: the check before asking and the one before sending, and an index that finds a conversation's jobs (migration 0010); an "Amended" line in 003's spec; the invariants in `AGENTS.md` | Two queued questions get two replies; a question gets its reply though `agent` arrived while the AI worked | Criteria 15 and 22 to 25 | ✅ |
-| 004.5 | The settings `MODEL_URL`, `MODEL_NAME` and `MODEL_API_KEY`; the worker says at start which AI it uses | One of the two set alone is accepted | Criterion 6 for the worker; criterion 7 for the flag | Not started |
+| 004.5 | The settings `MODEL_URL`, `MODEL_NAME` and `MODEL_API_KEY`; the worker says at start which AI it uses. Until 004.7 it refuses to start with a model set, rather than let the stub answer for it | One of the two set alone is accepted | Criterion 6 for the worker; criterion 7 for the flag | ✅ |
 | 004.6 | The model client: the request, the checks on the answer, the notice, the limits, the token counts, and errors that keep the API's text apart | An answer that names no fact is accepted; the key follows a redirect | Criteria 8 and 9, 11, 16 and 17 at the client, and 7, 12, 14 and 26 for a call | Not started |
 | 004.7 | The worker uses the model when one is set: the lease, the log line for each call; the architecture diagram's text and `AGENTS.md` | The lease is shorter than the two limits together; a question with a model set gets the stub's reply | Criteria 7, 9 to 14, 16 to 18 and 26, end to end against the fake model | Not started |
 | 004.8 | `make run` with and without a model: the check before it starts, the names in the output, the sample brand's facts, the third customer | The output doesn't say the replies are a stub's; a missing model is found only after the services start | Criteria 1 to 4, and 6 for `make run` | Not started |
@@ -94,6 +94,12 @@ problem was found goes in the commit body, not here.
 | 004.4 | Break: *another conversation's newer message counts, in the handler, then the sender* | Both caught |
 | 004.4 | Break: *the newest message is given first* | Caught |
 | 004.4 | Break: *a newer message is looked for before the word rules* | Caught: `agent` is left for the message after it |
+| 004.5 | Failed first | With the settings not read: "MODEL_URL alone: got <nil>; want an error that says MODEL_NAME is not set"; every address that can't be used was accepted; with a model set: "ChooseAI = ai.Stub, <nil>; want an error" |
+| 004.5 | Passed first time | Programs that ask no model ignore its settings; no flag takes the key. Proven by the first two breaks |
+| 004.5 | Passes | The `config` and `app` tests; `make verify-fast` with `MODEL_URL` and `MODEL_NAME` exported, at an address where nothing listens |
+| 004.5 | Break: *every program reads the model's settings* | Caught, for each of the four that shouldn't |
+| 004.5 | Break: *a flag takes the key* | Caught |
+| 004.5 | Break: *the error repeats the address* | Caught, for a password and for a key in it |
 
 ## Deviations
 

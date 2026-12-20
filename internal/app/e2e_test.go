@@ -62,7 +62,7 @@ func TestADuplicateAQuestionThenAgentGetExactlyOneAIReply(t *testing.T) {
 	api := httptest.NewServer(app.API(db, secret))
 	defer api.Close()
 
-	workers := []*worker.Worker{app.Worker(db, provider.URL), app.Worker(db, provider.URL)}
+	workers := []*worker.Worker{app.Worker(db, provider.URL, ai.Stub{}), app.Worker(db, provider.URL, ai.Stub{})}
 	for _, m := range []webhook.Inbound{
 		{ProviderMessageID: "SM-1", From: customer, To: brandNumber, Body: "What are your hours?"},
 		{ProviderMessageID: "SM-1", From: customer, To: brandNumber, Body: "What are your hours?"},
@@ -130,7 +130,7 @@ func TestAStopStopsTheReplyToAQuestionQueuedAheadOfIt(t *testing.T) {
 			t.Fatalf("deliver %s: %v", m.ProviderMessageID, err)
 		}
 	}
-	drain(t, db, []*worker.Worker{app.Worker(db, provider.URL)})
+	drain(t, db, []*worker.Worker{app.Worker(db, provider.URL, ai.Stub{})})
 	if sent := fake.Sent(); len(sent) != 0 {
 		t.Fatalf("sent %d message(s) to a customer who had texted STOP: %+v", len(sent), sent)
 	}
@@ -178,7 +178,7 @@ func TestAPossibleOptOutIsNeverAnsweredByTheAI(t *testing.T) {
 	deliver("SM-1", customer, "What are your hours?")
 	deliver("SM-2", customer, "please stop texting me")
 	deliver("SM-3", other, "Are you open this weekend?")
-	drain(t, db, []*worker.Worker{app.Worker(db, providerURL)})
+	drain(t, db, []*worker.Worker{app.Worker(db, providerURL, ai.Stub{})})
 	if sent := fake.Sent(); len(sent) != 1 || sent[0].To != other {
 		t.Fatalf("sent %+v; want one reply, to the weekend question", sent)
 	}
@@ -188,7 +188,7 @@ func TestAPossibleOptOutIsNeverAnsweredByTheAI(t *testing.T) {
 	if _, err := db.Exec(context.Background(), "update conversations set state = 'ai', version = version + 1 where customer_number = $1", third); err != nil {
 		t.Fatal(err)
 	}
-	drain(t, db, []*worker.Worker{app.Worker(db, providerURL)})
+	drain(t, db, []*worker.Worker{app.Worker(db, providerURL, ai.Stub{})})
 	if sent := fake.Sent(); len(sent) != 1 {
 		t.Fatalf("sent %+v; want nothing more, the held message is a person's to answer", sent)
 	}
@@ -213,7 +213,7 @@ func TestHandoffsFromTheWebhookAndAWorkerAtOnce(t *testing.T) {
 	}
 	var posted atomic.Bool
 	go func() { posting.Wait(); posted.Store(true) }()
-	drainAfter(t, db, []*worker.Worker{app.Worker(db, providerURL), app.Worker(db, providerURL)}, posted.Load)
+	drainAfter(t, db, []*worker.Worker{app.Worker(db, providerURL, ai.Stub{}), app.Worker(db, providerURL, ai.Stub{})}, posted.Load)
 	posting.Wait()
 	for _, reason := range []string{"asked", "possible_opt_out"} {
 		var n int
@@ -279,7 +279,7 @@ func TestAFailedSendLogsNoCustomerText(t *testing.T) {
 		}
 		cancel()
 	}()
-	app.RunWorker(ctx, app.Worker(db, failing.URL))
+	app.RunWorker(ctx, app.Worker(db, failing.URL, ai.Stub{}))
 	if got := logs.String(); !strings.Contains(got, "502") {
 		t.Errorf("the log doesn't say the provider answered 502:\n%s", got)
 	}
@@ -363,7 +363,7 @@ func TestAMessageThatAlwaysFailsGoesToAPerson(t *testing.T) {
 		logs := captureLogs(t)
 		for i, text := range []string{"my card is 4111", "hello?"} {
 			deliver(fmt.Sprintf("SM-%d", i+1), customer, text)
-			runUntilDone(t, db, quickly(app.Worker(db, broken.URL)))
+			runUntilDone(t, db, quickly(app.Worker(db, broken.URL, ai.Stub{})))
 		}
 		rows, text, state := failedHandoffs(t, db)
 		if calls.Load() != 5 || rows != 1 || state != "waiting" {
@@ -385,7 +385,7 @@ func TestAMessageThatAlwaysFailsGoesToAPerson(t *testing.T) {
 	t.Run("the AI", func(t *testing.T) {
 		db, fake, providerURL, deliver := system(t)
 		deliver("SM-1", customer, "What are your hours?")
-		w, model := quickly(app.Worker(db, providerURL)), &brokenAI{}
+		w, model := quickly(app.Worker(db, providerURL, ai.Stub{})), &brokenAI{}
 		w.Handle = (&conversation.Handler{DB: db, AI: model}).Handle
 		runUntilDone(t, db, w)
 		rows, text, state := failedHandoffs(t, db)
@@ -401,7 +401,7 @@ func TestAMessageThatAlwaysFailsGoesToAPerson(t *testing.T) {
 		db, _, providerURL, deliver := system(t)
 		deliver("SM-1", customer, "What are your hours?")
 		deliver("SM-2", customer, "hello?")
-		w, model := quickly(app.Worker(db, providerURL)), &brokenAI{}
+		w, model := quickly(app.Worker(db, providerURL, ai.Stub{})), &brokenAI{}
 		w.Handle = (&conversation.Handler{DB: db, AI: model}).Handle
 		runUntilDone(t, db, w)
 		var of string
@@ -428,7 +428,7 @@ func TestAMessageThatFailsTwiceIsAnsweredOnce(t *testing.T) {
 	}))
 	defer flaky.Close()
 	deliver("SM-1", customer, "What are your hours?")
-	runUntilDone(t, db, quickly(app.Worker(db, flaky.URL)))
+	runUntilDone(t, db, quickly(app.Worker(db, flaky.URL, ai.Stub{})))
 	rows, _, state := failedHandoffs(t, db)
 	if len(fake.Sent()) != 1 || calls.Load() != 3 || rows != 0 || state != "ai" {
 		t.Errorf("%d replies in %d calls, %d failed handoffs, state %q; want 1 in 3, 0, ai", len(fake.Sent()), calls.Load(), rows, state)
@@ -510,7 +510,7 @@ func TestAMessageSentWhileTheAIWorks(t *testing.T) {
 		t.Run(text, func(t *testing.T) {
 			db, fake, providerURL, deliver := system(t)
 			model := &busyAI{during: func() { deliver("SM-2", customer, text) }}
-			w := app.Worker(db, providerURL)
+			w := app.Worker(db, providerURL, ai.Stub{})
 			w.Handle = (&conversation.Handler{DB: db, AI: model, Sender: &sender.Sender{DB: db, Provider: &provider.HTTPClient{BaseURL: providerURL}}}).Handle
 			deliver("SM-1", customer, question)
 			drain(t, db, []*worker.Worker{w})
@@ -535,7 +535,7 @@ func TestARequestForAPersonStopsTheReplyToAQuestionQueuedAheadOfIt(t *testing.T)
 	db, fake, providerURL, deliver := system(t)
 	deliver("SM-1", customer, "What are your hours?")
 	deliver("SM-2", customer, "agent")
-	drain(t, db, []*worker.Worker{app.Worker(db, providerURL)})
+	drain(t, db, []*worker.Worker{app.Worker(db, providerURL, ai.Stub{})})
 	if sent := fake.Sent(); len(sent) != 0 {
 		t.Errorf("sent %+v; want nothing", sent)
 	}

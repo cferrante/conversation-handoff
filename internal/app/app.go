@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/cferrante/conversation-handoff/internal/ai"
+	"github.com/cferrante/conversation-handoff/internal/config"
 	"github.com/cferrante/conversation-handoff/internal/conversation"
 	"github.com/cferrante/conversation-handoff/internal/provider"
 	"github.com/cferrante/conversation-handoff/internal/queue/pgqueue"
@@ -40,12 +41,21 @@ func API(db *pgxpool.Pool, secret []byte) http.Handler {
 	return mux
 }
 
-// Worker handles jobs: the intent rules, then the stub AI, then the sender, which sends
-// through the provider at providerURL.
-func Worker(db *pgxpool.Pool, providerURL string) *worker.Worker {
+// ChooseAI returns what answers customers, and how to say so in a sentence. The stub answers only
+// when no model was chosen: it never stands in for one (decision 012).
+func ChooseAI(m config.Model) (ai.Replier, string, error) {
+	if m.IsSet() {
+		return nil, "", errors.New("MODEL_URL and MODEL_NAME are set, but this version can't use a model yet; unset both")
+	}
+	return ai.Stub{}, "a stub, not a model: every message gets the same reply (MODEL_URL and MODEL_NAME choose a model)", nil
+}
+
+// Worker handles jobs: the intent rules, then the AI, then the sender, which sends through the
+// provider at providerURL.
+func Worker(db *pgxpool.Pool, providerURL string, replier ai.Replier) *worker.Worker {
 	h := &conversation.Handler{
 		DB:     db,
-		AI:     ai.Stub{},
+		AI:     replier,
 		Sender: &sender.Sender{DB: db, Provider: &provider.HTTPClient{BaseURL: providerURL}},
 	}
 	return &worker.Worker{DB: db, Queue: &pgqueue.Queue{DB: db}, Handle: h.Handle, Lease: Lease, ReleaseDelay: ReleaseDelay,
