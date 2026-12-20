@@ -57,7 +57,7 @@ How the step is built, part by part, before any row.
 | 004.8 | `make run` with and without a model: the check before it starts, the names in the output, the sample brand's facts, the third customer | The output doesn't say the replies are a stub's; a missing model is found only after the services start | Criteria 1 to 4, and 6 for `make run` | ✅ |
 | 004.9 | `make eval`: the 28 cases, their checks, and the results file | A known wrong answer is marked as passed; a failed call is left out | Criteria 5 and 20, and 26 for the results; a second model's run leaves the first one's alone | ✅ |
 | 004.10 | Run it on `granite4:micro`, `llama3.2:3b` and `llama3.1`, tune the instructions, and commit the results. Compare, on the same model, instructions and cases, the facts' names listed in the request's format and not; keep the better | None: measured, not tested. The first run of each model, before any tuning, goes in Evidence | Criterion 21, the README aside: a model meets the bar | Not started |
-| 004.11 | The README: how to turn a model on, the suggested model and its download size, a dated sample conversation, the results | None: documents only. Its commands are run as written | The rest of criterion 21; each command gives the output shown | Not started |
+| 004.11 | The README: how to turn a model on and keep it loaded (`OLLAMA_KEEP_ALIVE`), the suggested model and its download size, a dated sample conversation, the results | None: documents only. Its commands are run as written | The rest of criterion 21; each command gives the output shown | Not started |
 | 004.12 | Close the step and M3: review in a fresh context, findings recorded, the README's Status and the roadmap updated, `CHANGELOG.md` section 0.3.0, with 004.13 and 004.14 under Fixed | None: documents only | Every finding has an outcome; `make verify` and the Mac check pass | Not started |
 
 ## Evidence
@@ -152,6 +152,9 @@ problem was found goes in the commit body, not here.
 | 004.10 | Found: a model's first answer includes loading it | `gemma3:12b` (8.2 GB) failed the opening check of `make eval` at 60 s: loading it from disk took most of that. Loaded, it answered a short question in 2 to 5 s. The worker meets the same delay: the first try after the model loads fails at the limit and is tried again, so the customer waits longer but still gets an answer or a person. `make eval` gives up instead, though its message says loading can take a minute |
 | 004.10 | Failed first | The held-out cases, against a stub that gave the written ones: "held-out case \"hours\" has no name, or its name or messages are taken", and so for the rest; `scripts/eval_test.sh`: "output lacks: 6 of 10 cases passed", "unknown cases: exited 0" |
 | 004.10 | Break: *the held-out cases have no facts; their results replace the model's own; an unknown `EVAL_CASES` asks the written cases* | All three caught |
+| 004.10 | Measured, held-out cases | `gemma3:12b`, the only model to meet the bar, on the ten held-out cases: 10 of 10, median answer 15.8 s, slowest 42.4 s, whole run 11 min. Loading it first took 43 s, though it had been loaded 40 minutes before: Ollama unloads a model after 5 minutes without a request |
+| 004.10 | Results | `docs/evaluation.md` joins two runs of `make eval` as they wrote them: the 28 cases for every model scored, with the final instructions, and the held-out cases for `gemma3:12b`. Its rows and sections are copied, not edited |
+| 004.10 | Not done yet | The comparison of the facts' names listed in the request's format and not |
 
 ## Deviations
 

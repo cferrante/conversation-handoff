@@ -6,6 +6,15 @@ Date: 2026-12-20
 
 Accepted
 
+Updated 2026-12-20: the evaluation's results are in [evaluation.md](../evaluation.md). On the
+same machine, only `gemma3:12b` (8.2 GB) met the bar, with a median answer of 13.9 s. `qwen3:4b`
+and `qwen3:8b` couldn't be scored: they reason before answering, and took longer than the 60 s
+limit; asked through the API not to, `qwen3:4b` wrote its reasoning into its reply instead. A
+model is also unloaded after 5 minutes without a request, so the next answer includes loading it
+again: 43 s for `gemma3:12b`. Serving customers from a local model needs it kept loaded, by the
+model server's setting or a request when the worker starts; a hosted API keeps its models loaded
+itself.
+
 ## Context
 
 Customers need real answers, which takes a language model. But a model is a download of several
