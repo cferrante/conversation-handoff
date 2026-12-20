@@ -33,7 +33,7 @@ type fakeAI struct {
 func (f *fakeAI) Reply(_ context.Context, req ai.Request) (ai.Answer, error) {
 	f.calls++
 	f.asked = req
-	if f.answer == (ai.Answer{}) {
+	if reflect.DeepEqual(f.answer, ai.Answer{}) {
 		return ai.Answer{Reply: "an AI reply"}, nil
 	}
 	return f.answer, nil
@@ -159,7 +159,7 @@ func TestAQuestionGetsOneAIReplyFromTheNumberTexted(t *testing.T) {
 		t.Fatalf("AI calls %d, replies %d; want 1 each", f.ai.calls, len(f.sender.sent))
 	}
 	r := f.sender.sent[0]
-	want := conversation.Reply{ConversationID: f.conv, ReplyTo: msg, From: otherNumber, To: customer, Body: "an AI reply", Version: 1}
+	want := conversation.Reply{ConversationID: f.conv, ReplyTo: msg, From: otherNumber, To: customer, Body: "an AI reply\nHelpful bot. Need a human? Text AGENT.", Version: 1}
 	if r != want {
 		t.Fatalf("reply = %+v, want %+v", r, want)
 	}
@@ -335,23 +335,41 @@ func (f *fixture) fact(brand uuid.UUID, name, body string) {
 		uuid.Must(uuid.NewV7()), f.tenant, brand, name, body)
 }
 
-// The AI is given the message, the brand's facts and no other brand's, and the first of the
-// brand's handoff words, which it can offer the customer.
+// The AI is given the message, the length its reply may have, and the brand's facts and no
+// other brand's.
 func TestTheAIIsGivenTheMessageAndTheBrandsFacts(t *testing.T) {
+	f := newFixture(t, nil)
+	other := uuid.Must(uuid.NewV7())
+	f.exec("insert into brands (id, tenant_id, name) values ($1, $2, 'other')", other, f.tenant)
+	f.fact(f.brand, "hours", "9 to 6.")
+	f.fact(other, "hours", "Always open.")
+	f.receive(firstNumber, "what are your hours?")
+	want := ai.Request{Facts: []facts.Fact{{Name: "hours", Body: "9 to 6."}}, MaxReply: 320, Messages: []string{"what are your hours?"}}
+	if !reflect.DeepEqual(f.ai.asked, want) {
+		t.Errorf("the AI was given %+v; want %+v", f.ai.asked, want)
+	}
+}
+
+// Criterion 9, the notice: the code ends each answer by saying that no person wrote it, and how
+// to reach one, with the first of the brand's handoff words. A reply that says so itself is
+// sent as it is.
+func TestEachAnswerEndsWithTheAutomatedNotice(t *testing.T) {
 	for name, tc := range map[string]struct {
-		words []string
-		want  string
-	}{"the default words": {nil, "agent"}, "its own word": {[]string{"team", "staff"}, "team"}, "no words": {[]string{}, ""}} {
+		words         []string
+		saysAutomated bool
+		want          string
+	}{
+		"the default words":  {nil, false, "We open at 9.\nHelpful bot. Need a human? Text AGENT."},
+		"its own word":       {[]string{"team", "staff"}, false, "We open at 9.\nHelpful bot. Need a human? Text TEAM."},
+		"no words":           {[]string{}, false, "We open at 9.\nHelpful bot."},
+		"it says so already": {nil, true, "We open at 9."},
+	} {
 		t.Run(name, func(t *testing.T) {
 			f := newFixture(t, tc.words)
-			other := uuid.Must(uuid.NewV7())
-			f.exec("insert into brands (id, tenant_id, name) values ($1, $2, 'other')", other, f.tenant)
-			f.fact(f.brand, "hours", "9 to 6.")
-			f.fact(other, "hours", "Always open.")
-			f.receive(firstNumber, "what are your hours?")
-			want := ai.Request{Facts: []facts.Fact{{Name: "hours", Body: "9 to 6."}}, HandoffWord: tc.want, Messages: []string{"what are your hours?"}}
-			if !reflect.DeepEqual(f.ai.asked, want) {
-				t.Errorf("the AI was given %+v; want %+v", f.ai.asked, want)
+			f.ai.answer = ai.Answer{Reply: "We open at 9.", SaysAutomated: tc.saysAutomated}
+			f.receive(firstNumber, "when do you open?")
+			if len(f.sender.sent) != 1 || f.sender.sent[0].Body != tc.want {
+				t.Errorf("sent %+v; want one reply, %q", f.sender.sent, tc.want)
 			}
 		})
 	}

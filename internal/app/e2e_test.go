@@ -491,7 +491,7 @@ func (b *busyAI) Reply(_ context.Context, req ai.Request) (ai.Answer, error) {
 	if len(b.asked) == 1 {
 		b.during()
 	}
-	return ai.Answer{Reply: fmt.Sprintf("reply %d", len(b.asked))}, nil
+	return ai.Answer{Reply: fmt.Sprintf("reply %d", len(b.asked)), SaysAutomated: true}, nil
 }
 
 // Criteria 15 and 23: what the customer sends while the AI works on a question decides what

@@ -6,6 +6,11 @@ Date: 2026-12-20
 
 Accepted
 
+Updated 2026-12-20: the format sent to the model must not list the names that exist. Held to a list,
+`llama3.2:3b` put real names on an invented "Yes, we sell gift cards", which the check then accepted;
+left free, it named `gift cards`, which the check refuses. `granite4:micro` named real facts for the
+same invented answer both ways, so this check catches some made-up answers, not all.
+
 ## Context
 
 A model returns text, and text alone doesn't say whether it came from the brand's facts, is a

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -100,7 +101,7 @@ func (h *Handler) Handle(ctx context.Context, job queue.Job) error {
 		// turn answers them all (decision 014).
 		return nil
 	} else {
-		answer, err := h.ask(ctx, job.MessageID, brand, words)
+		answer, err := h.ask(ctx, job.MessageID, brand)
 		if err != nil {
 			return err
 		}
@@ -108,11 +109,26 @@ func (h *Handler) Handle(ctx context.Context, job queue.Job) error {
 			return handoff.Save(ctx, h.DB, job.MessageID, handoff.NoAnswer)
 		}
 		text = answer.Reply
+		if !answer.SaysAutomated {
+			text += "\n" + notice(words)
+		}
 	}
 	return h.Sender.Send(ctx, Reply{
 		ConversationID: job.ConversationID, ReplyTo: job.MessageID,
 		From: to, To: customer, Body: text, Version: version,
 	})
+}
+
+// maxReply is how many characters an AI's reply may have, the notice aside. It and the notice
+// suit text messages, and are here so that no model client depends on how a reply travels.
+const maxReply = 320
+
+// notice says that no person wrote the reply, and how to reach one if the brand has a word for it.
+func notice(handoffWords []string) string {
+	if len(handoffWords) == 0 {
+		return "Helpful bot."
+	}
+	return "Helpful bot. Need a human? Text " + strings.ToUpper(handoffWords[0]) + "."
 }
 
 // unansweredSQL gives the customer's messages up to and including message $1, without those
@@ -130,7 +146,7 @@ order by j.seq`
 
 // ask gives the AI every unanswered message up to this one, with everything it may answer
 // from: the brand's own facts.
-func (h *Handler) ask(ctx context.Context, message, brand uuid.UUID, handoffWords []string) (ai.Answer, error) {
+func (h *Handler) ask(ctx context.Context, message, brand uuid.UUID) (ai.Answer, error) {
 	rows, err := h.DB.Query(ctx, unansweredSQL, message)
 	if err != nil {
 		return ai.Answer{}, fmt.Errorf("conversation: read unanswered messages: %w", err)
@@ -143,10 +159,7 @@ func (h *Handler) ask(ctx context.Context, message, brand uuid.UUID, handoffWord
 	if err != nil {
 		return ai.Answer{}, fmt.Errorf("conversation: %w", err)
 	}
-	req := ai.Request{Facts: known, Messages: unanswered}
-	if len(handoffWords) > 0 {
-		req.HandoffWord = handoffWords[0]
-	}
+	req := ai.Request{Facts: known, MaxReply: maxReply, Messages: unanswered}
 	answer, err := h.AI.Reply(ctx, req)
 	if err != nil {
 		return ai.Answer{}, fmt.Errorf("conversation: AI reply: %w", err)

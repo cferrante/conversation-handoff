@@ -13,10 +13,10 @@ How the step is built, part by part, before any row.
 
 | Part | How |
 |---|---|
-| What the AI is asked | `ai.Request` holds the brand's facts, its first handoff word and the unanswered messages in order. The handler reads them from the database, so a replier needs no database and `make eval` can use the same one |
-| What the AI returns | An answer, or a handoff, instead of plain text. The handler sends the first and saves the second as `no_answer` |
+| What the AI is asked | `ai.Request` holds the brand's facts, the most characters a reply may have and the unanswered messages in order. The handler reads them from the database, so a replier needs no database and `make eval` can use the same one |
+| What the AI returns | An answer, or a handoff, instead of plain text. The handler ends the first with the automated notice and sends it, and saves the second as `no_answer` |
 | Unanswered messages | Those saved after the last message of the conversation that has a reply or a handoff row, up to the one being handled, in the order of `jobs.seq`. The handler leaves a message without a reply if a newer one is saved; the sender checks that again while it holds the conversation's row. Neither check applies to a reply already recorded |
-| The model client | In `internal/ai`, with the standard library only: `POST {MODEL_URL}/chat/completions`, temperature 0, the format as a JSON schema that lists the brand's fact names, and 1,000 tokens at most. The instructions and facts are the system message; the customer's messages are a separate user message. It follows no redirect |
+| The model client | In `internal/ai`, with the standard library only: `POST {MODEL_URL}/chat/completions`, temperature 0, the format as a JSON schema, and 1,000 tokens at most. The instructions and facts are the system message; the customer's messages are a separate user message. It follows no redirect |
 | Checking the answer | A pure function of the model's text and the fact names, tested without a server |
 | Errors | The provider client's way of keeping another system's answer out of an error's text moves to a package that both clients use |
 | Time limits | Constants beside each other in `internal/app`. The lease is written as the sum of the model's limit, the provider's and 20 s, so it can't fall behind them |
@@ -51,11 +51,11 @@ How the step is built, part by part, before any row.
 | 004.13 | The sender sees an opt-out that is saved while it waits for the conversation; `AGENTS.md`. Found while building 004.4, whose check works the same way; release 0.2.0 has it too | A reply goes out after a `STOP` saved during the check | Criterion 15 for `STOP`, at that moment | ✅ |
 | 004.4 | Unanswered messages get one reply together: the check before asking and the one before sending, and an index that finds a conversation's jobs (migration 0010); an "Amended" line in 003's spec; the invariants in `AGENTS.md` | Two queued questions get two replies; a question gets its reply though `agent` arrived while the AI worked | Criteria 15 and 22 to 25 | ✅ |
 | 004.5 | The settings `MODEL_URL`, `MODEL_NAME` and `MODEL_API_KEY`; the worker says at start which AI it uses. Until 004.7 it refuses to start with a model set, rather than let the stub answer for it | One of the two set alone is accepted | Criterion 6 for the worker; criterion 7 for the flag | ✅ |
-| 004.6 | The model client: the request, the checks on the answer, the notice, the limits, the token counts, and errors that keep the API's text apart | An answer that names no fact is accepted; the key follows a redirect | Criteria 8 and 9, 11, 16 and 17 at the client, and 7, 12, 14 and 26 for a call | Not started |
+| 004.6 | The model client: the request, the checks on the answer, the limits, the token counts, and errors that keep the API's text apart, in a package shared with the provider's client; the handler adds the notice | An answer that names no fact is accepted; the key follows a redirect | Criteria 8, 11 and 16 at the client, 9 at the handler, and 7, 12, 14 and 26 for a call. 17 was met by 004.3 | ✅ |
 | 004.7 | The worker uses the model when one is set: the lease, the log line for each call; the architecture diagram's text and `AGENTS.md` | The lease is shorter than the two limits together; a question with a model set gets the stub's reply | Criteria 7, 9 to 14, 16 to 18 and 26, end to end against the fake model | Not started |
 | 004.8 | `make run` with and without a model: the check before it starts, the names in the output, the sample brand's facts, the third customer | The output doesn't say the replies are a stub's; a missing model is found only after the services start | Criteria 1 to 4, and 6 for `make run` | Not started |
 | 004.9 | `make eval`: the 28 cases, their checks, and the results file | A known wrong answer is marked as passed; a failed call is left out | Criteria 5 and 20, and 26 for the results; a second model's run leaves the first one's alone | Not started |
-| 004.10 | Run it on `granite4:micro`, `llama3.2:3b` and `llama3.1`, tune the instructions, and commit the results | None: measured, not tested. The first run of each model, before any tuning, goes in Evidence | Criterion 21, the README aside: a model meets the bar | Not started |
+| 004.10 | Run it on `granite4:micro`, `llama3.2:3b` and `llama3.1`, tune the instructions, and commit the results. Compare, on the same model, instructions and cases, the facts' names listed in the request's format and not; keep the better | None: measured, not tested. The first run of each model, before any tuning, goes in Evidence | Criterion 21, the README aside: a model meets the bar | Not started |
 | 004.11 | The README: how to turn a model on, the suggested model and its download size, a dated sample conversation, the results | None: documents only. Its commands are run as written | The rest of criterion 21; each command gives the output shown | Not started |
 | 004.12 | Close the step and M3: review in a fresh context, findings recorded, the README's Status and the roadmap updated, `CHANGELOG.md` section 0.3.0 | None: documents only | Every finding has an outcome; `make verify` and the Mac check pass | Not started |
 
@@ -100,11 +100,23 @@ problem was found goes in the commit body, not here.
 | 004.5 | Break: *every program reads the model's settings* | Caught, for each of the four that shouldn't |
 | 004.5 | Break: *a flag takes the key* | Caught |
 | 004.5 | Break: *the error repeats the address* | Caught, for a password and for a key in it |
+| 004.6 | Failed first | Against a client that asked and believed the answer: "1 requests followed the redirect; want the status 307, and 0"; "no fact: … error <nil>"; "never answers: error <nil> after 5.0 s"; the API's 401 was taken for an answer. Against a handler with no notice: "Body:We open at 9.; want … Text TEAM." |
+| 004.6 | Passed first time | Nothing listening is a failed try; a reply that says it is automated gets no notice, proven by a break |
+| 004.6 | Passes | The `ai`, `apierror`'s users `provider` and `sender`, `conversation` and `app` tests |
+| 004.6 | Break: *redirects are followed; the key stays in the error's detail; the model's text is in the error* | All three caught |
+| 004.6 | Break: *an answer is accepted that names no fact, names one the brand doesn't have, is empty, or was cut off* | All four caught |
+| 004.6 | Break: *bytes are counted, not characters, in the reply, then in the messages* | Both caught |
+| 004.6 | Break: *no time limit; no token limit; no facts, yet the model is asked; the customer's text joins the instructions; a handoff's reply is kept* | All five caught |
+| 004.6 | Break: *one of the two token counts is enough; a refused answer loses its counts* | Both caught |
+| 004.6 | Break: *the notice is added to a reply that has one; it names the last handoff word* | Both caught |
+| 004.6 | Measured | Nine questions to each of two local models, with the facts' names listed in the format and not. "Do you sell gift cards?", which no fact covers, got an invented yes all four times. `llama3.2:3b` named `gift cards` when free to, which the check refuses, and real facts when held to the list, which it accepts. It also had three other answers refused when free, each for naming something else beside a real fact. `granite4:micro` named real facts both ways, so its invented answer is accepted either way: for 004.10 |
 
 ## Deviations
 
 | # | Deviation | Why |
 |---|---|---|
+| 1 | 004.6: the handler, not the model client, adds the automated notice and sets the 320 characters | Both suit text messages. Another channel can then change them in one place, and the client doesn't depend on how a reply travels |
+| 2 | 004.6: the format sent to the model doesn't list the brand's fact names | Held to the list, a model put real names on an answer it had made up, and the check let it through. See Measured, above. That was one question on two models, so 004.10 compares both ways on every case |
 
 ## Review findings
 
