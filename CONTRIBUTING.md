@@ -36,8 +36,10 @@
    holds none.
 2. **A branch and pull request per step.** Nothing is committed to `main` directly.
 3. **Test first.** A new test is seen failing for the right reason before the code that
-   makes it pass. A test that passes on its first run is suspect: break the code on purpose
-   to prove the test catches it.
+   makes it pass. A red run counts only when its own assertion fails: a panic, a build error or
+   a timeout shows that something broke, not that the test checks the right thing, so a stub
+   returns a well-formed wrong value. A test that passes on its first run is suspect: break the
+   code on purpose to prove the test catches it. Such a break counts only once it builds.
 4. **One logical change per commit,** each leaving `make verify-fast` green. The subject
    follows [Conventional Commits](https://www.conventionalcommits.org):
    `type(scope): description` or `type: description`, imperative, lower-case after the colon,
@@ -104,6 +106,20 @@ decisions a new reader most needs, and an appendix linking every record.
 - A decision that adds a part or changes how data flows updates the diagram in the same commit.
 - The tables must stay complete; review checks them, and whether the top ten and the diagram
   still hold.
+
+## Data model
+
+A repo with a database shows its tables on one page, `docs/data-model.md`, so a reader sees how
+they link without reading every migration. A repo with no database has no such page.
+
+- It is made in the same commit as the first migration, or with the next one if the database came
+  first, and linked from `docs/decisions.md` (under the architecture diagram) and `AGENTS.md`.
+- It holds an entity relationship diagram (ERD), a Mermaid `erDiagram`: each table with its
+  columns, types and keys, a few words on a column whose name doesn't explain it, and how the
+  tables link. Anything left out, such as a migration tool's own table, is named above it.
+- It shows only what the migrations create. A planned table belongs in its step's spec.
+- Every later migration changes the page in its own commit. The rules file for migrations, in
+  `.claude/rules/`, says so too, and review compares the two.
 
 ## Writing for a public reader
 
