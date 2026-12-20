@@ -74,7 +74,7 @@ func (c *Client) ask(ctx context.Context, req Request) (Answer, error) {
 		} `json:"usage"`
 	}
 	if err := json.Unmarshal(raw, &got); err != nil || len(got.Choices) == 0 {
-		return Answer{}, &unusable{"it isn't in the format of a chat API", string(raw)}
+		return Answer{}, &UnusableError{"it isn't in the format of a chat API", string(raw)}
 	}
 	var tokens Tokens
 	if u := got.Usage; u.Read != nil && u.Written != nil {
@@ -82,7 +82,7 @@ func (c *Client) ask(ctx context.Context, req Request) (Answer, error) {
 	}
 	text := got.Choices[0].Message.Content
 	if got.Choices[0].FinishReason == "length" {
-		return Answer{Tokens: tokens}, &unusable{"it was cut off at the length limit", text}
+		return Answer{Tokens: tokens}, &UnusableError{"it was cut off at the length limit", text}
 	}
 	answer, err := check(text, req)
 	answer.Tokens = tokens
@@ -171,34 +171,34 @@ func check(text string, req Request) (Answer, error) {
 		Facts  []string `json:"facts"`
 	}
 	if err := json.Unmarshal([]byte(text), &got); err != nil || (got.Action != "answer" && got.Action != "handoff") {
-		return Answer{}, &unusable{"it isn't in the format that was asked for", text}
+		return Answer{}, &UnusableError{"it isn't in the format that was asked for", text}
 	}
 	if got.Action == "handoff" {
 		return Answer{Handoff: true}, nil
 	}
 	reply := strings.TrimSpace(got.Reply)
 	if reply == "" {
-		return Answer{}, &unusable{"its reply is empty", text}
+		return Answer{}, &UnusableError{"its reply is empty", text}
 	}
 	if n := utf8.RuneCountInString(reply); n > req.MaxReply {
-		return Answer{}, &unusable{fmt.Sprintf("its reply has %d characters; the limit is %d", n, req.MaxReply), text}
+		return Answer{}, &UnusableError{fmt.Sprintf("its reply has %d characters; the limit is %d", n, req.MaxReply), text}
 	}
 	if len(got.Facts) == 0 {
-		return Answer{}, &unusable{"it names no fact", text}
+		return Answer{}, &UnusableError{"it names no fact", text}
 	}
 	for _, name := range got.Facts {
 		if !slices.ContainsFunc(req.Facts, func(f facts.Fact) bool { return f.Name == name }) {
-			return Answer{}, &unusable{"it names a fact the brand doesn't have", text}
+			return Answer{}, &UnusableError{"it names a fact the brand doesn't have", text}
 		}
 	}
 	return Answer{Reply: reply, Facts: got.Facts}, nil
 }
 
-// unusable is an answer that can't be accepted. Its text says why, without quoting the model,
+// UnusableError is an answer that can't be accepted. Its text says why, without quoting the model,
 // which can repeat the customer.
-type unusable struct{ reason, answer string }
+type UnusableError struct{ reason, answer string }
 
-func (e *unusable) Error() string { return "ai: the model's answer can't be used: " + e.reason }
+func (e *UnusableError) Error() string { return "ai: the model's answer can't be used: " + e.reason }
 
 // Detail is what the model wrote. It must not be logged.
-func (e *unusable) Detail() string { return e.answer }
+func (e *UnusableError) Detail() string { return e.answer }

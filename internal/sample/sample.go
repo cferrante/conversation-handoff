@@ -18,7 +18,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/cferrante/conversation-handoff/internal/app"
-	"github.com/cferrante/conversation-handoff/internal/facts"
+	"github.com/cferrante/conversation-handoff/internal/eval"
 	"github.com/cferrante/conversation-handoff/internal/fakeprovider"
 	"github.com/cferrante/conversation-handoff/internal/provider"
 	"github.com/cferrante/conversation-handoff/internal/schema"
@@ -42,13 +42,9 @@ const (
 	uncovered = "Do you sell gift cards?"
 )
 
-// brandFacts are what the sample brand has said about itself.
-var brandFacts = []facts.Fact{
-	{Name: "hours", Body: "Open Monday to Friday 9 am to 6 pm, and Saturday 10 am to 4 pm. Closed on Sunday."},
-	{Name: "returns", Body: "Returns are accepted within 30 days with the receipt. Refunds go to the original card."},
-	{Name: "delivery", Body: "Delivery costs $5 and takes 2 to 4 working days. Free for orders over $50."},
-	{Name: "address", Body: "The store is at 12 Example Street. Free parking behind the building."},
-}
+// brandFacts are what the sample brand has said about itself. The evaluation asks about the same
+// brand.
+var brandFacts = eval.Written().Facts
 
 // Run is one play of the sample conversation.
 type Run struct {

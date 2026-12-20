@@ -17,6 +17,9 @@ How work is done here: [CONTRIBUTING.md](CONTRIBUTING.md).
 - `make run` plays a sample conversation; `make waiting` then lists who waits for a person.
   `MODEL_URL` and `MODEL_NAME` choose a model to answer; with neither, a stub does. Without a
   model at hand, `go run ./cmd/fakemodel` stands in for one.
+- `make eval` measures how often the chosen model answers as it should and writes
+  `docs/evaluation.md`. No check runs it. Its cases are in `internal/eval/cases.json`; changing
+  one after a model was measured on it is a deviation in the step's plan.
 - This repo's own targets go in `repo.mk` (`REPO_CHECKS += <target>` adds one to
   `verify-fast`, `REPO_SHELL_FILES += <path>` lints another script); the `Makefile` holds
   only the common targets and isn't edited.

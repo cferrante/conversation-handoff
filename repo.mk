@@ -26,3 +26,9 @@ run:
 .PHONY: waiting
 waiting:
 	@go run ./cmd/waiting
+
+# make eval: measure how often the model that MODEL_URL and MODEL_NAME choose answers as it
+# should, and write docs/evaluation.md. It needs a real model, so no check runs it.
+.PHONY: eval
+eval:
+	@go run ./cmd/eval

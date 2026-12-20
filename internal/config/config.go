@@ -28,6 +28,7 @@ var (
 	FakeProvider = Service{Name: "fakeprovider", PortEnv: "FAKE_PROVIDER_PORT", DefaultPort: 8092}
 	FakeModel    = Service{Name: "fakemodel", PortEnv: "FAKE_MODEL_PORT", DefaultPort: 8093}
 	Worker       = Service{Name: "worker", AsksModel: true}
+	Eval         = Service{Name: "eval", AsksModel: true}
 	ModelCheck   = Service{Name: "modelcheck", AsksModel: true}
 	Sample       = Service{Name: "sample", AsksModel: true} // to name the model in its output
 	Waiting      = Service{Name: "waiting"}
