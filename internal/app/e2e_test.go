@@ -266,11 +266,11 @@ func (l *lockedBuffer) String() string {
 func TestAFailedSendLogsNoCustomerText(t *testing.T) {
 	db, _, _, deliver := system(t)
 	failing := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		http.Error(w, "can't answer the text: my card is 4111", http.StatusBadGateway)
+		http.Error(w, "can't answer the text: my card is 4111q", http.StatusBadGateway)
 	}))
 	defer failing.Close()
 	logs := captureLogs(t)
-	deliver("SM-1", customer, "my card is 4111")
+	deliver("SM-1", customer, "my card is 4111q")
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -284,7 +284,7 @@ func TestAFailedSendLogsNoCustomerText(t *testing.T) {
 	if got := logs.String(); !strings.Contains(got, "502") {
 		t.Errorf("the log doesn't say the provider answered 502:\n%s", got)
 	}
-	if got := logs.String(); strings.Contains(got, "4111") || strings.Contains(got, "can't answer") {
+	if got := logs.String(); strings.Contains(got, "4111q") || strings.Contains(got, "can't answer") {
 		t.Errorf("the log holds the provider's answer:\n%s", got)
 	}
 }
@@ -358,11 +358,11 @@ func TestAMessageThatAlwaysFailsGoesToAPerson(t *testing.T) {
 		broken := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			calls.Add(1)
 			w.WriteHeader(http.StatusBadGateway)
-			_, _ = w.Write([]byte("can't send \x00\xff my card is 4111 " + strings.Repeat("x", 600)))
+			_, _ = w.Write([]byte("can't send \x00\xff my card is 4111q " + strings.Repeat("x", 600)))
 		}))
 		defer broken.Close()
 		logs := captureLogs(t)
-		for i, text := range []string{"my card is 4111", "hello?"} {
+		for i, text := range []string{"my card is 4111q", "hello?"} {
 			deliver(fmt.Sprintf("SM-%d", i+1), customer, text)
 			runUntilDone(t, db, quickly(app.Worker(db, broken.URL, ai.Stub{})))
 		}
@@ -370,11 +370,11 @@ func TestAMessageThatAlwaysFailsGoesToAPerson(t *testing.T) {
 		if calls.Load() != 5 || rows != 1 || state != "waiting" {
 			t.Errorf("the provider was asked %d times, %d failed handoffs, state %q; want 5, 1, waiting", calls.Load(), rows, state)
 		}
-		if !strings.Contains(text, "502") || !strings.Contains(text, "my card is 4111") || utf8.RuneCountInString(text) != 500 {
+		if !strings.Contains(text, "502") || !strings.Contains(text, "my card is 4111q") || utf8.RuneCountInString(text) != 500 {
 			t.Errorf("the saved error is %d characters, %.80q; want 500, with the status and the answer", utf8.RuneCountInString(text), text)
 		}
 		got := logs.String()
-		if strings.Contains(got, "4111") || strings.Contains(got, "xxxx") {
+		if strings.Contains(got, "4111q") || strings.Contains(got, "xxxx") {
 			t.Errorf("the log holds the provider's answer:\n%s", got)
 		}
 		for _, want := range []string{"try=1", "try=5", "502", "message="} {

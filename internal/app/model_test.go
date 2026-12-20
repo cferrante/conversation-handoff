@@ -104,15 +104,15 @@ func TestAQuestionIsAnsweredByTheModel(t *testing.T) {
 				t.Fatal(err)
 			}
 			logs := captureLogs(t)
-			s.deliver("SM-1", customer, "when do you open? my card is 4111")
-			s.deliver("SM-1", customer, "when do you open? my card is 4111")
+			s.deliver("SM-1", customer, "when do you open? my card is 4111q")
+			s.deliver("SM-1", customer, "when do you open? my card is 4111q")
 			runUntilDone(t, s.db, s.worker())
 
 			if sent := s.sms.Sent(); len(sent) != 1 || sent[0].Body != "We open at 9.\nHelpful bot. Need a human? Text AGENT." {
 				t.Errorf("sent %+v; want the model's answer once, with the notice", sent)
 			}
 			asked := model.Asked()
-			if len(asked) != 1 || asked[0].Model != "a-model" || asked[0].Key != s.key || asked[0].Customer != "when do you open? my card is 4111" {
+			if len(asked) != 1 || asked[0].Model != "a-model" || asked[0].Key != s.key || asked[0].Customer != "when do you open? my card is 4111q" {
 				t.Fatalf("the model was asked %d times; want once, by name, with the key and the customer's text", len(asked))
 			}
 			if in := asked[0].Instructions; !strings.Contains(in, "Open 9 to 6.") || strings.Contains(in, "Always open.") {
@@ -124,7 +124,7 @@ func TestAQuestionIsAnsweredByTheModel(t *testing.T) {
 					t.Errorf("the log lacks %s:\n%s", want, got)
 				}
 			}
-			for _, private := range []string{"4111", "We open", s.key} {
+			for _, private := range []string{"4111q", "We open", s.key} {
 				if strings.Contains(got, private) {
 					t.Errorf("the log holds the customer's text, the reply or the key:\n%s", strings.ReplaceAll(got, s.key, "<key>"))
 				}
@@ -162,14 +162,14 @@ func TestAModelThatKeepsFailingGoesToAPerson(t *testing.T) {
 		resp fakemodel.Response
 		why  string
 	}{
-		"text outside the format": {fakemodel.Response{Text: "We open at 9, card 4111."}, "format"},
-		"no fact":                 {fakemodel.Response{Text: fakemodel.Answer("Yes, 4111.")}, "names no fact"},
-		"another fact":            {fakemodel.Response{Text: fakemodel.Answer("Yes.", "4111")}, "names a fact the brand doesn't have"},
+		"text outside the format": {fakemodel.Response{Text: "We open at 9, card 4111q."}, "format"},
+		"no fact":                 {fakemodel.Response{Text: fakemodel.Answer("Yes, 4111q.")}, "names no fact"},
+		"another fact":            {fakemodel.Response{Text: fakemodel.Answer("Yes.", "4111q")}, "names a fact the brand doesn't have"},
 		"an empty answer":         {fakemodel.Response{Text: fakemodel.Answer("", "hours")}, "empty"},
 		"too long":                {fakemodel.Response{Text: fakemodel.Answer(long, "hours")}, "321 characters"},
 		"cut off":                 {fakemodel.Response{Text: fakemodel.Answer("We open at 9.", "hours"), CutOff: true}, "cut off"},
 		"too slow":                {fakemodel.Response{Text: fakemodel.Answer("We open at 9.", "hours"), After: 20 * time.Second}, "no answer in time"},
-		"refused by the API":      {fakemodel.Response{Status: http.StatusBadGateway, Text: "can't read: my card is 4111"}, "502"},
+		"refused by the API":      {fakemodel.Response{Status: http.StatusBadGateway, Text: "can't read: my card is 4111q"}, "502"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			var s *modelSystem
@@ -186,7 +186,7 @@ func TestAModelThatKeepsFailingGoesToAPerson(t *testing.T) {
 				c.Timeout = 50 * time.Millisecond
 			}
 			logs := captureLogs(t)
-			s.deliver("SM-1", customer, "my card is 4111")
+			s.deliver("SM-1", customer, "my card is 4111q")
 			runUntilDone(t, s.db, s.worker())
 			state, handoffs, errText := s.ended(t)
 			if len(s.sms.Sent()) != 0 || len(model.Asked()) != 5 || state != "waiting" || handoffs != "SM-1 failed" || !strings.Contains(errText, tc.why) {
@@ -194,13 +194,13 @@ func TestAModelThatKeepsFailingGoesToAPerson(t *testing.T) {
 					len(s.sms.Sent()), len(model.Asked()), state, handoffs, strings.ReplaceAll(errText, s.key, "<key>"), tc.why)
 			}
 			got := logs.String()
-			if strings.Contains(got, "4111") || strings.Contains(got, s.key) || strings.Contains(errText, s.key) {
+			if strings.Contains(got, "4111q") || strings.Contains(got, s.key) || strings.Contains(errText, s.key) {
 				t.Errorf("the log holds private text, or it or the saved error holds the key:\n%s", strings.ReplaceAll(got, s.key, "<key>"))
 			}
 			if n := strings.Count(got, "outcome=failed"); n != 5 || !strings.Contains(got, tc.why) {
 				t.Errorf("the log has %d failed calls; want 5, and why: %q\n%s", n, tc.why, got)
 			}
-			if tc.resp.Status != 0 && !strings.Contains(errText, "4111") {
+			if tc.resp.Status != 0 && !strings.Contains(errText, "4111q") {
 				t.Errorf("the saved error is %q; want what the API said, for the person", strings.ReplaceAll(errText, s.key, "<key>"))
 			}
 		})
