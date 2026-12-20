@@ -16,7 +16,9 @@ import (
 )
 
 // Sender sends a reply only if, just before sending, the conversation is still in state ai
-// at the version the reply was decided on and the customer hasn't opted out of the brand.
+// at the version the reply was decided on, the customer hasn't opted out of the brand, and no
+// newer message of theirs waits: that one's turn answers both (decision 014). A reply already
+// recorded isn't held back for a newer message, since the provider may have it.
 // Each reply is recorded before the provider is called, keyed by the inbound message it
 // answers, so a redelivered job never sends a second reply.
 type Sender struct {
@@ -36,7 +38,7 @@ func (s *Sender) Send(ctx context.Context, r conversation.Reply) error {
 		var state string
 		var version int64
 		var tenant, brand uuid.UUID
-		var optedOut bool
+		var optedOut, newer bool
 		err := tx.QueryRow(ctx, `
 			select state, version, tenant_id, brand_id
 			from conversations where id = $1 for update`, r.ConversationID).Scan(&state, &version, &tenant, &brand)
@@ -44,12 +46,16 @@ func (s *Sender) Send(ctx context.Context, r conversation.Reply) error {
 			return fmt.Errorf("sender: read conversation: %w", err)
 		}
 		// Asked in its own statement, once the row is locked. A statement sees other tables as they
-		// were when it began, so one that also waited for the lock would miss an opt-out saved
-		// during the wait.
-		err = tx.QueryRow(ctx, `select exists (select 1 from opt_outs o join conversations c
-			on o.brand_id = c.brand_id and o.customer_number = c.customer_number where c.id = $1)`, r.ConversationID).Scan(&optedOut)
+		// were when it began, so one that also waited for the lock would miss an opt-out or a
+		// message saved during the wait.
+		err = tx.QueryRow(ctx, `
+			select exists (select 1 from opt_outs o join conversations c
+			           on o.brand_id = c.brand_id and o.customer_number = c.customer_number where c.id = $1),
+			       not exists (select 1 from outbound_messages where reply_to = $2)
+			       and exists (select 1 from jobs j join jobs n on n.conversation_id = j.conversation_id and n.seq > j.seq
+			           where j.message_id = $2 and n.status = 'pending')`, r.ConversationID, r.ReplyTo).Scan(&optedOut, &newer)
 		if err != nil {
-			return fmt.Errorf("sender: read opt-outs: %w", err)
+			return fmt.Errorf("sender: read opt-outs and newer messages: %w", err)
 		}
 		switch {
 		case optedOut:
@@ -58,6 +64,9 @@ func (s *Sender) Send(ctx context.Context, r conversation.Reply) error {
 		case state != "ai" || version != r.Version:
 			slog.Info("sender: reply dropped, conversation moved on", "conversation", r.ConversationID,
 				"reply_to", r.ReplyTo, "state", state, "version", version, "decided_at_version", r.Version)
+			return errDropped
+		case newer:
+			slog.Info("sender: reply dropped, a newer message waits", "conversation", r.ConversationID, "reply_to", r.ReplyTo)
 			return errDropped
 		}
 		if _, err := tx.Exec(ctx, `insert into outbound_messages

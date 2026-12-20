@@ -9,6 +9,11 @@ Once Approved, a change adds a line here: "Amended YYYY-MM-DD: what changed, and
 Amended 2026-12-19: `optout` and `stopall`, written as one word, are possible opt-outs too. They
 match none of the seven words, so the AI answered people who were almost certainly opting out.
 
+Amended 2026-12-20: criterion 7 holds when the second message comes after the first has used up its
+tries, or once the first's reply is recorded. Otherwise the newer message takes over: it is tried
+five times, with both messages, and is the one handed off
+([014](../../decisions/014-unanswered-messages-get-one-reply-together.md)).
+
 ## Outcome
 
 A message that keeps failing, or that may be an opt-out written in a sentence, moves its

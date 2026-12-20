@@ -105,13 +105,27 @@ func (f *fixture) store(number, text string) uuid.UUID {
 	msg := uuid.Must(uuid.NewV7())
 	f.exec(`insert into messages (id, tenant_id, brand_id, conversation_id, provider_message_id, to_number, body)
 		values ($1, $2, $3, $4, $5, $6, $7)`, msg, f.tenant, f.brand, f.conv, msg.String(), number, text)
+	f.exec("insert into jobs (id, tenant_id, brand_id, conversation_id, message_id) values ($1, $2, $3, $4, $5)",
+		uuid.Must(uuid.NewV7()), f.tenant, f.brand, f.conv, msg)
 	return msg
 }
 
-// handle runs a stored message's job; calling it again is a redelivered job.
+// handle runs a stored message's job, which is done if that succeeds; calling it again is a
+// redelivered job.
 func (f *fixture) handle(msg uuid.UUID) error {
-	return f.handler.Handle(context.Background(),
+	err := f.handler.Handle(context.Background(),
 		queue.Job{ID: uuid.Must(uuid.NewV7()), ConversationID: f.conv, MessageID: msg, Attempt: 1})
+	if err == nil {
+		f.exec("update jobs set status = 'done' where message_id = $1", msg)
+	}
+	return err
+}
+
+// record saves a reply to msg as the sender does before it calls the provider.
+func (f *fixture) record(msg uuid.UUID, body string) {
+	f.t.Helper()
+	f.exec(`insert into outbound_messages (id, tenant_id, brand_id, conversation_id, reply_to, from_number, to_number, body)
+		values ($1, $2, $3, $4, $5, $6, $7, $8)`, uuid.Must(uuid.NewV7()), f.tenant, f.brand, f.conv, msg, firstNumber, customer, body)
 }
 
 // reason is why msg sent its conversation to a person; empty when it didn't.
@@ -376,5 +390,113 @@ func TestTooManyFactsFailTheTryWithoutAskingTheAI(t *testing.T) {
 	err := f.handle(f.store(firstNumber, "what are your hours?"))
 	if err == nil || !strings.Contains(err.Error(), "2000") || f.ai.calls != 0 || len(f.sender.sent) != 0 {
 		t.Errorf("error %v, AI calls %d, replies %d; want an error that names 2000, 0, 0", err, f.ai.calls, len(f.sender.sent))
+	}
+}
+
+// Criterion 22: a message is left for a newer one, whose turn asks the AI once, with every
+// unanswered message in the order it was saved.
+func TestUnansweredMessagesAreAnsweredTogetherOnTheNewestsTurn(t *testing.T) {
+	f := newFixture(t, nil)
+	texts := []string{"can I return this?", "sorry, I meant exchange", "it's a coat"}
+	var msgs []uuid.UUID
+	for _, text := range texts {
+		msgs = append(msgs, f.store(firstNumber, text))
+	}
+	for _, msg := range msgs[:2] {
+		if err := f.handle(msg); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if f.ai.calls != 0 || len(f.sender.sent) != 0 {
+		t.Errorf("before the newest's turn: AI calls %d, replies %d; want 0", f.ai.calls, len(f.sender.sent))
+	}
+	if err := f.handle(msgs[2]); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(f.ai.asked.Messages, texts) {
+		t.Errorf("the AI was given %q; want %q", f.ai.asked.Messages, texts)
+	}
+	if len(f.sender.sent) != 1 || f.sender.sent[0].ReplyTo != msgs[2] {
+		t.Errorf("sent %+v; want one reply, to the newest", f.sender.sent)
+	}
+}
+
+// Criterion 24: a message that got a reply, or went to a person, isn't given to the AI again,
+// and nor is anything before it.
+func TestAnsweredMessagesAreNotGivenToTheAIAgain(t *testing.T) {
+	for name, settle := range map[string]func(f *fixture, msg uuid.UUID){
+		"a reply": func(f *fixture, msg uuid.UUID) { f.record(msg, "9 to 6.") },
+		"a handoff": func(f *fixture, msg uuid.UUID) {
+			f.exec(`insert into handoffs (id, tenant_id, brand_id, conversation_id, message_id, reason)
+				values ($1, $2, $3, $4, $5, 'no_answer')`, uuid.Must(uuid.NewV7()), f.tenant, f.brand, f.conv, msg)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t, nil)
+			f.store(firstNumber, "hi")
+			settled := f.store(firstNumber, "what are your hours?")
+			settle(f, settled)
+			f.exec("update jobs set status = 'done'")
+			f.receive(firstNumber, "and parking?")
+			if want := []string{"and parking?"}; !reflect.DeepEqual(f.ai.asked.Messages, want) {
+				t.Errorf("the AI was given %q; want %q", f.ai.asked.Messages, want)
+			}
+		})
+	}
+}
+
+// Criterion 25, the handler's part: a reply already recorded may have reached the provider, so a
+// newer message doesn't take it back.
+func TestARecordedReplyIsPassedOnThoughANewerMessageWaits(t *testing.T) {
+	f := newFixture(t, nil)
+	first, second := f.store(firstNumber, "what are your hours?"), f.store(firstNumber, "and parking?")
+	f.record(first, "9 to 6.")
+	for _, msg := range []uuid.UUID{first, second} {
+		if err := f.handle(msg); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(f.sender.sent) != 2 || f.sender.sent[0].Body != "9 to 6." || f.sender.sent[0].ReplyTo != first {
+		t.Errorf("sent %+v; want the recorded reply first, then one to the newer message", f.sender.sent)
+	}
+	if want := []string{"and parking?"}; f.ai.calls != 1 || !reflect.DeepEqual(f.ai.asked.Messages, want) {
+		t.Errorf("AI calls %d, given %q; want 1, %q", f.ai.calls, f.ai.asked.Messages, want)
+	}
+}
+
+// The word rules run on each message's own turn, so a request for a person isn't left for the
+// message after it.
+func TestARequestForAPersonIsNotLeftForANewerMessage(t *testing.T) {
+	f := newFixture(t, nil)
+	asked := f.store(firstNumber, "agent")
+	f.store(firstNumber, "hello?")
+	if err := f.handle(asked); err != nil {
+		t.Fatal(err)
+	}
+	if s, _ := f.state(); s != "waiting" || f.reason(asked) != "asked" {
+		t.Errorf("state %q, reason %q; want waiting, asked", s, f.reason(asked))
+	}
+}
+
+// Another customer's newer message has nothing to do with this one.
+func TestAnotherConversationsMessagesAreLeftOut(t *testing.T) {
+	f := newFixture(t, nil)
+	mine, conv := f.store(firstNumber, "what are your hours?"), f.conv
+	f.conv = uuid.Must(uuid.NewV7())
+	f.exec("insert into conversations (id, tenant_id, brand_id, customer_number) values ($1, $2, $3, '+15550101')", f.conv, f.tenant, f.brand)
+	theirs := f.store(firstNumber, "do you sell coats?")
+	if err := f.handle(theirs); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"do you sell coats?"}; !reflect.DeepEqual(f.ai.asked.Messages, want) {
+		t.Errorf("the AI was given %q; want %q", f.ai.asked.Messages, want)
+	}
+	f.store(firstNumber, "hello?") // newer, and still waiting, in their conversation
+	f.conv = conv
+	if err := f.handle(mine); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"what are your hours?"}; f.ai.calls != 2 || !reflect.DeepEqual(f.ai.asked.Messages, want) {
+		t.Errorf("AI calls %d, given %q; want 2, %q", f.ai.calls, f.ai.asked.Messages, want)
 	}
 }

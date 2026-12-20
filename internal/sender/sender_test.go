@@ -71,6 +71,8 @@ func (f *fixture) reply(conv uuid.UUID, number string) conversation.Reply {
 	msg := uuid.Must(uuid.NewV7())
 	f.exec(`insert into messages (id, tenant_id, brand_id, conversation_id, provider_message_id, to_number, body)
 		values ($1, $2, $3, $4, $5, $6, 'hi')`, msg, f.tenant, b, conv, msg.String(), number)
+	f.exec("insert into jobs (id, tenant_id, brand_id, conversation_id, message_id) values ($1, $2, $3, $4, $5)",
+		uuid.Must(uuid.NewV7()), f.tenant, b, conv, msg)
 	return conversation.Reply{ConversationID: conv, ReplyTo: msg, From: number, To: customer, Body: "an AI reply", Version: 1}
 }
 
@@ -292,5 +294,65 @@ func TestAnOptOutSavedWhileTheReplyIsCheckedStopsIt(t *testing.T) {
 	})
 	if got := f.fake.Sent(); len(got) != 0 {
 		t.Errorf("sent %+v after the opt-out was saved; want nothing", got)
+	}
+}
+
+// Criterion 23, the sender's part: a message saved after the AI was asked may change what the
+// customer wants, so the reply is dropped and the newer message's turn answers both.
+func TestAReplyIsDroppedOnceANewerMessageIsSaved(t *testing.T) {
+	t.Run("before the check", func(t *testing.T) {
+		f := newFixture(t)
+		r := f.reply(f.conv, firstNumber)
+		newer := f.reply(f.conv, firstNumber)
+		for _, r := range []conversation.Reply{r, newer} {
+			if err := f.sender(nil).Send(context.Background(), r); err != nil {
+				t.Fatalf("Send: %v", err)
+			}
+		}
+		if got := f.fake.Sent(); len(got) != 1 || got[0].Key != newer.ReplyTo.String() || f.outbound() != 1 {
+			t.Errorf("sent %+v, %d recorded; want only the reply to the newer message", got, f.outbound())
+		}
+	})
+	t.Run("during the check", func(t *testing.T) {
+		f := newFixture(t)
+		f.whileSaving(f.reply(f.conv, firstNumber), func(exec func(string, ...any)) {
+			msg := uuid.Must(uuid.NewV7())
+			exec(`insert into messages (id, tenant_id, brand_id, conversation_id, provider_message_id, to_number, body)
+				values ($1, $2, $3, $4, 'SM-newer', $5, 'sorry, I meant exchange')`, msg, f.tenant, f.brand, f.conv, firstNumber)
+			exec("insert into jobs (id, tenant_id, brand_id, conversation_id, message_id) values ($1, $2, $3, $4, $5)",
+				uuid.Must(uuid.NewV7()), f.tenant, f.brand, f.conv, msg)
+		})
+		if got := f.fake.Sent(); len(got) != 0 {
+			t.Errorf("sent %+v after a newer message was saved; want nothing", got)
+		}
+	})
+	t.Run("in another conversation", func(t *testing.T) {
+		f := newFixture(t)
+		r := f.reply(f.conv, firstNumber)
+		f.reply(f.conv2, brand2Num)
+		if err := f.sender(nil).Send(context.Background(), r); err != nil {
+			t.Fatalf("Send: %v", err)
+		}
+		if got := f.fake.Sent(); len(got) != 1 {
+			t.Errorf("sent %+v; want the reply, the newer message isn't this customer's", got)
+		}
+	})
+}
+
+// Criterion 25, the sender's part: once a reply is recorded the provider may have it, so it is
+// sent as it was, whatever has arrived since.
+func TestARecordedReplyIsSentThoughANewerMessageWaits(t *testing.T) {
+	f := newFixture(t)
+	r := f.reply(f.conv, firstNumber)
+	s := f.sender(&failOnce{next: f.client})
+	if err := s.Send(context.Background(), r); err == nil {
+		t.Fatal("Send hid the provider's failure")
+	}
+	f.reply(f.conv, firstNumber)
+	if err := s.Send(context.Background(), r); err != nil {
+		t.Fatalf("retry: %v", err)
+	}
+	if got := f.fake.Sent(); len(got) != 1 || got[0].Key != r.ReplyTo.String() {
+		t.Errorf("sent %+v; want the recorded reply once", got)
 	}
 }

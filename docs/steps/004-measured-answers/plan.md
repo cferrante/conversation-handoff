@@ -49,7 +49,7 @@ How the step is built, part by part, before any row.
 | 004.2 | The reason `no_answer` (migration 0009), its words in `make waiting`, and nothing saved for a number that has opted out; `docs/data-model.md` | The database refuses the reason; a handoff is saved after `STOP` | Criterion 19; criterion 15 for the handoff after `STOP` | ✅ |
 | 004.3 | The AI gets the facts and messages, and returns an answer or a handoff; the handler acts on both. The stub still answers | A handoff from the AI is sent to the customer as a reply | Criterion 10; the sample conversation is unchanged | ✅ |
 | 004.13 | The sender sees an opt-out that is saved while it waits for the conversation; `AGENTS.md`. Found while building 004.4, whose check works the same way; release 0.2.0 has it too | A reply goes out after a `STOP` saved during the check | Criterion 15 for `STOP`, at that moment | ✅ |
-| 004.4 | Unanswered messages get one reply together: the check before asking and the one before sending; an "Amended" line in 003's spec; the invariants in `AGENTS.md` | Two queued questions get two replies; a question gets its reply though `agent` arrived while the AI worked | Criteria 15 and 22 to 25 | Not started |
+| 004.4 | Unanswered messages get one reply together: the check before asking and the one before sending, and an index that finds a conversation's jobs (migration 0010); an "Amended" line in 003's spec; the invariants in `AGENTS.md` | Two queued questions get two replies; a question gets its reply though `agent` arrived while the AI worked | Criteria 15 and 22 to 25 | ✅ |
 | 004.5 | The settings `MODEL_URL`, `MODEL_NAME` and `MODEL_API_KEY`; the worker says at start which AI it uses | One of the two set alone is accepted | Criterion 6 for the worker; criterion 7 for the flag | Not started |
 | 004.6 | The model client: the request, the checks on the answer, the notice, the limits, the token counts, and errors that keep the API's text apart | An answer that names no fact is accepted; the key follows a redirect | Criteria 8 and 9, 11, 16 and 17 at the client, and 7, 12, 14 and 26 for a call | Not started |
 | 004.7 | The worker uses the model when one is set: the lease, the log line for each call; the architecture diagram's text and `AGENTS.md` | The lease is shorter than the two limits together; a question with a model set gets the stub's reply | Criteria 7, 9 to 14, 16 to 18 and 26, end to end against the fake model | Not started |
@@ -85,6 +85,15 @@ problem was found goes in the commit body, not here.
 | 004.3 | Break: *the last handoff word is given, not the first* | Caught: "HandoffWord:human", "HandoffWord:staff" |
 | 004.13 | Failed first | Five runs of five, with the opt-out committed while the sender waited for the conversation: "sent [… Body:an AI reply}] after the opt-out was saved; want nothing" |
 | 004.13 | Passes | Twenty runs of twenty, and the other `sender` tests |
+| 004.4 | Failed first | "before the newest's turn: AI calls 2, replies 2; want 0"; "sent [… Body:an AI reply}] after a newer message was saved; want nothing"; for `agent` sent while the AI worked: "sent [\"reply 1\"] …; want []"; "the handoff is for SM-1; want 5, SM-2 only" |
+| 004.4 | Passed first time | The limits on it: a message that was answered, handed off or is another customer's is left out; a recorded reply isn't taken back; the word rules run on each message's own turn; `STOP`. Each is proven by a break below, `STOP` by row 004.13 |
+| 004.4 | Passes | The `conversation`, `sender`, `app` and `schema` tests |
+| 004.4 | Break: *the handler, then the sender, doesn't look for a newer message* | Both caught, the sender's by four tests |
+| 004.4 | Break: *the handler, then the sender, holds back a recorded reply* | Both caught |
+| 004.4 | Break: *replies, then handoffs, don't settle messages* | Both caught: answered messages are given to the AI again |
+| 004.4 | Break: *another conversation's newer message counts, in the handler, then the sender* | Both caught |
+| 004.4 | Break: *the newest message is given first* | Caught |
+| 004.4 | Break: *a newer message is looked for before the word rules* | Caught: `agent` is left for the message after it |
 
 ## Deviations
 

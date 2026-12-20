@@ -7,6 +7,7 @@ import (
 	"fmt"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/cferrante/conversation-handoff/internal/ai"
@@ -47,17 +48,19 @@ func (h *Handler) Handle(ctx context.Context, job queue.Job) error {
 		words                     []string
 		optedOut                  bool
 		recorded                  *string
-		handedOff                 bool
+		handedOff, newer          bool
 	)
 	err := h.DB.QueryRow(ctx, `
 		select m.body, m.to_number, c.customer_number, c.state, c.version, c.brand_id, b.handoff_words,
 		       exists (select 1 from opt_outs o where o.brand_id = c.brand_id and o.customer_number = c.customer_number),
 		       (select r.body from outbound_messages r where r.reply_to = m.id),
-		       exists (select 1 from handoffs h where h.message_id = m.id)
+		       exists (select 1 from handoffs h where h.message_id = m.id),
+		       exists (select 1 from jobs j join jobs n on n.conversation_id = j.conversation_id and n.seq > j.seq
+		               where j.message_id = m.id and n.status = 'pending')
 		from messages m
 		join conversations c on c.id = m.conversation_id
 		join brands b on b.id = c.brand_id
-		where m.id = $1`, job.MessageID).Scan(&body, &to, &customer, &state, &version, &brand, &words, &optedOut, &recorded, &handedOff)
+		where m.id = $1`, job.MessageID).Scan(&body, &to, &customer, &state, &version, &brand, &words, &optedOut, &recorded, &handedOff, &newer)
 	if err != nil {
 		return fmt.Errorf("conversation: read message %v: %w", job.MessageID, err)
 	}
@@ -92,8 +95,12 @@ func (h *Handler) Handle(ctx context.Context, job queue.Job) error {
 	var text string
 	if recorded != nil {
 		text = *recorded
+	} else if newer {
+		// The customer has written again, and may have changed what they want. The newest message's
+		// turn answers them all (decision 014).
+		return nil
 	} else {
-		answer, err := h.ask(ctx, brand, words, body)
+		answer, err := h.ask(ctx, job.MessageID, brand, words)
 		if err != nil {
 			return err
 		}
@@ -108,13 +115,35 @@ func (h *Handler) Handle(ctx context.Context, job queue.Job) error {
 	})
 }
 
-// ask gives the AI the message with everything it may answer from: the brand's own facts.
-func (h *Handler) ask(ctx context.Context, brand uuid.UUID, handoffWords []string, body string) (ai.Answer, error) {
+// unansweredSQL gives the customer's messages up to and including message $1, without those
+// that were dealt with: the last one that got a reply or went to a person, and all before it.
+const unansweredSQL = `
+select m.body from jobs mine
+join jobs j on j.conversation_id = mine.conversation_id and j.seq <= mine.seq
+join messages m on m.id = j.message_id
+where mine.message_id = $1 and j.seq > coalesce((
+    select max(d.seq) from jobs d
+    where d.conversation_id = mine.conversation_id and d.seq < mine.seq
+      and (exists (select 1 from outbound_messages o where o.reply_to = d.message_id)
+        or exists (select 1 from handoffs h where h.message_id = d.message_id))), 0)
+order by j.seq`
+
+// ask gives the AI every unanswered message up to this one, with everything it may answer
+// from: the brand's own facts.
+func (h *Handler) ask(ctx context.Context, message, brand uuid.UUID, handoffWords []string) (ai.Answer, error) {
+	rows, err := h.DB.Query(ctx, unansweredSQL, message)
+	if err != nil {
+		return ai.Answer{}, fmt.Errorf("conversation: read unanswered messages: %w", err)
+	}
+	unanswered, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return ai.Answer{}, fmt.Errorf("conversation: read unanswered messages: %w", err)
+	}
 	known, err := facts.ForBrand(ctx, h.DB, brand)
 	if err != nil {
 		return ai.Answer{}, fmt.Errorf("conversation: %w", err)
 	}
-	req := ai.Request{Facts: known, Messages: []string{body}}
+	req := ai.Request{Facts: known, Messages: unanswered}
 	if len(handoffWords) > 0 {
 		req.HandoffWord = handoffWords[0]
 	}

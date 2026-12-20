@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -22,6 +23,8 @@ import (
 	"github.com/cferrante/conversation-handoff/internal/app"
 	"github.com/cferrante/conversation-handoff/internal/conversation"
 	"github.com/cferrante/conversation-handoff/internal/fakeprovider"
+	"github.com/cferrante/conversation-handoff/internal/provider"
+	"github.com/cferrante/conversation-handoff/internal/sender"
 	"github.com/cferrante/conversation-handoff/internal/testdb"
 	"github.com/cferrante/conversation-handoff/internal/webhook"
 	"github.com/cferrante/conversation-handoff/internal/worker"
@@ -59,6 +62,7 @@ func TestADuplicateAQuestionThenAgentGetExactlyOneAIReply(t *testing.T) {
 	api := httptest.NewServer(app.API(db, secret))
 	defer api.Close()
 
+	workers := []*worker.Worker{app.Worker(db, provider.URL), app.Worker(db, provider.URL)}
 	for _, m := range []webhook.Inbound{
 		{ProviderMessageID: "SM-1", From: customer, To: brandNumber, Body: "What are your hours?"},
 		{ProviderMessageID: "SM-1", From: customer, To: brandNumber, Body: "What are your hours?"},
@@ -68,10 +72,8 @@ func TestADuplicateAQuestionThenAgentGetExactlyOneAIReply(t *testing.T) {
 		if err := fakeprovider.Deliver(ctx, api.URL+"/webhook", secret, m); err != nil {
 			t.Fatalf("deliver %s: %v", m.ProviderMessageID, err)
 		}
+		drain(t, db, workers)
 	}
-
-	workers := []*worker.Worker{app.Worker(db, provider.URL), app.Worker(db, provider.URL)}
-	drain(t, db, workers)
 
 	sent := fake.Sent()
 	if len(sent) != 1 {
@@ -345,8 +347,8 @@ func TestTheWaitsBetweenTries(t *testing.T) {
 	}
 }
 
-// A message that fails every time goes to a person after five tries, with the error, and the
-// next message in its conversation is no longer blocked. The provider's answer, which can
+// A message that fails every time goes to a person after five tries, with the error, and a
+// message sent afterwards isn't blocked. When two wait, the newer is tried, for both. The provider's answer, which can
 // repeat the customer's text, is saved but never logged.
 func TestAMessageThatAlwaysFailsGoesToAPerson(t *testing.T) {
 	t.Run("the provider", func(t *testing.T) {
@@ -359,9 +361,10 @@ func TestAMessageThatAlwaysFailsGoesToAPerson(t *testing.T) {
 		}))
 		defer broken.Close()
 		logs := captureLogs(t)
-		deliver("SM-1", customer, "my card is 4111")
-		deliver("SM-2", customer, "hello?")
-		runUntilDone(t, db, quickly(app.Worker(db, broken.URL)))
+		for i, text := range []string{"my card is 4111", "hello?"} {
+			deliver(fmt.Sprintf("SM-%d", i+1), customer, text)
+			runUntilDone(t, db, quickly(app.Worker(db, broken.URL)))
+		}
 		rows, text, state := failedHandoffs(t, db)
 		if calls.Load() != 5 || rows != 1 || state != "waiting" {
 			t.Errorf("the provider was asked %d times, %d failed handoffs, state %q; want 5, 1, waiting", calls.Load(), rows, state)
@@ -392,6 +395,22 @@ func TestAMessageThatAlwaysFailsGoesToAPerson(t *testing.T) {
 		}
 		if n := len(fake.Sent()); n != 0 {
 			t.Errorf("%d replies sent; want 0", n)
+		}
+	})
+	t.Run("the AI, with two messages waiting", func(t *testing.T) {
+		db, _, providerURL, deliver := system(t)
+		deliver("SM-1", customer, "What are your hours?")
+		deliver("SM-2", customer, "hello?")
+		w, model := quickly(app.Worker(db, providerURL)), &brokenAI{}
+		w.Handle = (&conversation.Handler{DB: db, AI: model}).Handle
+		runUntilDone(t, db, w)
+		var of string
+		if err := db.QueryRow(context.Background(), `select string_agg(m.provider_message_id, ' ') from handoffs h
+			join messages m on m.id = h.message_id`).Scan(&of); err != nil {
+			t.Fatal(err)
+		}
+		if model.calls.Load() != 5 || of != "SM-2" {
+			t.Errorf("the AI was asked %d times, the handoff is for %s; want 5, SM-2 only", model.calls.Load(), of)
 		}
 	})
 }
@@ -458,5 +477,66 @@ func drainAfter(t *testing.T, db *pgxpool.Pool, workers []*worker.Worker, posted
 	wg.Wait()
 	if n := pending(); n != 0 {
 		t.Fatalf("%d jobs still pending after ten seconds", n)
+	}
+}
+
+// busyAI answers every request, and runs during while it works on the first.
+type busyAI struct {
+	during func()
+	asked  [][]string
+}
+
+func (b *busyAI) Reply(_ context.Context, req ai.Request) (ai.Answer, error) {
+	b.asked = append(b.asked, req.Messages)
+	if len(b.asked) == 1 {
+		b.during()
+	}
+	return ai.Answer{Reply: fmt.Sprintf("reply %d", len(b.asked))}, nil
+}
+
+// Criteria 15 and 23: what the customer sends while the AI works on a question decides what
+// becomes of its reply.
+func TestAMessageSentWhileTheAIWorks(t *testing.T) {
+	const question = "Can I return this?"
+	for text, want := range map[string]struct {
+		sent  []string
+		asked [][]string
+		state string
+	}{
+		"sorry, I meant exchange": {[]string{"reply 2"}, [][]string{{question}, {question, "sorry, I meant exchange"}}, "ai"},
+		"agent":                   {nil, [][]string{{question}}, "waiting"},
+		"STOP":                    {nil, [][]string{{question}}, "ai"},
+	} {
+		t.Run(text, func(t *testing.T) {
+			db, fake, providerURL, deliver := system(t)
+			model := &busyAI{during: func() { deliver("SM-2", customer, text) }}
+			w := app.Worker(db, providerURL)
+			w.Handle = (&conversation.Handler{DB: db, AI: model, Sender: &sender.Sender{DB: db, Provider: &provider.HTTPClient{BaseURL: providerURL}}}).Handle
+			deliver("SM-1", customer, question)
+			drain(t, db, []*worker.Worker{w})
+			var sent []string
+			for _, m := range fake.Sent() {
+				sent = append(sent, m.Body)
+			}
+			var state string
+			if err := db.QueryRow(context.Background(), "select state from conversations").Scan(&state); err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(sent, want.sent) || !reflect.DeepEqual(model.asked, want.asked) || state != want.state {
+				t.Errorf("sent %q, the AI was given %q, state %q; want %q, %q, %q", sent, model.asked, state, want.sent, want.asked, want.state)
+			}
+		})
+	}
+}
+
+// A question and a request for a person that both wait for a worker: the person gets the
+// conversation, and the question isn't answered first.
+func TestARequestForAPersonStopsTheReplyToAQuestionQueuedAheadOfIt(t *testing.T) {
+	db, fake, providerURL, deliver := system(t)
+	deliver("SM-1", customer, "What are your hours?")
+	deliver("SM-2", customer, "agent")
+	drain(t, db, []*worker.Worker{app.Worker(db, providerURL)})
+	if sent := fake.Sent(); len(sent) != 0 {
+		t.Errorf("sent %+v; want nothing", sent)
 	}
 }
