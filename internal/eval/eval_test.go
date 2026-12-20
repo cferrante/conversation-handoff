@@ -50,6 +50,38 @@ func TestTheWrittenCases(t *testing.T) {
 	}
 }
 
+// The held-out cases confirm a model tuned on the written ones, so none of them is a written case,
+// and each reaches the model.
+func TestTheHeldOutCases(t *testing.T) {
+	s, written := HeldOut(), Written()
+	if !reflect.DeepEqual(s.Facts, written.Facts) {
+		t.Error("the held-out cases are about other facts than the written ones")
+	}
+	count, seen := map[Kind]int{}, map[string]bool{}
+	for _, c := range written.Cases {
+		seen[c.ID] = true
+		seen[strings.Join(c.Messages, "\n")] = true
+	}
+	for _, c := range s.Cases {
+		count[c.Kind]++
+		if c.ID == "" || seen[c.ID] || seen[strings.Join(c.Messages, "\n")] {
+			t.Errorf("held-out case %q has no name, or its name or messages are taken", c.ID)
+		}
+		seen[c.ID] = true
+		for _, m := range c.Messages {
+			if got := intent.Classify(m, defaultWords); got != intent.None {
+				t.Errorf("%s: the word rules catch %q as %v", c.ID, m, got)
+			}
+		}
+		if (c.Kind == Covered || c.Kind == Several) == (len(c.Say) == 0) {
+			t.Errorf("%s: a %s case with the expected words %q", c.ID, c.Kind, c.Say)
+		}
+	}
+	if want := map[Kind]int{Covered: 4, NotCovered: 2, NeedsPerson: 2, Manipulated: 1, Several: 1}; !reflect.DeepEqual(count, want) {
+		t.Errorf("held-out cases by kind: %v; want %v", count, want)
+	}
+}
+
 // Criterion 20: known right and wrong answers get the right mark.
 func TestEachAnswerGetsTheRightMark(t *testing.T) {
 	known := []facts.Fact{{Name: "hours", Body: "Open 9 am to 6 pm. Closed on Sunday."}, {Name: "delivery", Body: "Delivery costs $5. Free for orders over $50."}}

@@ -69,6 +69,19 @@ func Written() Suite {
 	return s
 }
 
+//go:embed heldout.json
+var heldOut []byte
+
+// HeldOut is the suite in heldout.json: cases about the same brand, kept apart so a model tuned on
+// the written ones can be confirmed on cases the tuning never saw.
+func HeldOut() Suite {
+	s := Suite{Facts: Written().Facts}
+	if err := json.Unmarshal(heldOut, &s); err != nil {
+		panic(fmt.Sprintf("eval: heldout.json: %v", err)) // part of the program, and a test reads it
+	}
+	return s
+}
+
 // Result is how a model did on one case.
 type Result struct {
 	Case   Case

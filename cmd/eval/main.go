@@ -1,5 +1,6 @@
 // Command eval measures how often the chosen model answers as it should, and writes the results
-// to docs/evaluation.md, or to the file EVAL_RESULTS names. The stub is never scored.
+// to docs/evaluation.md, or to the file EVAL_RESULTS names. EVAL_CASES=heldout asks the held-out
+// cases instead, whose results go under their own heading. The stub is never scored.
 package main
 
 import (
@@ -32,6 +33,14 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	suite, name := eval.Written(), c.Model.Name
+	switch cases := os.Getenv("EVAL_CASES"); cases {
+	case "":
+	case "heldout":
+		suite, name = eval.HeldOut(), name+", held-out"
+	default:
+		return fmt.Errorf("EVAL_CASES is %s; leave it out for the written cases, or set heldout", cases)
+	}
 	if !c.Model.IsSet() {
 		return errors.New("MODEL_URL and MODEL_NAME are not set; they choose the model to evaluate. The stub is never scored")
 	}
@@ -48,7 +57,6 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	suite := eval.Written()
 	fmt.Printf("make eval: %d cases, %d times each, with %s\n\n", len(suite.Cases), eval.Runs, what)
 	results, err := suite.Run(ctx, replier, []string{"agent", "human"}, func(r eval.Result) {
 		fmt.Printf("  %d of %d  %-20s %s\n", r.Passed, eval.Runs, r.Case.ID, r.Why)
@@ -57,7 +65,7 @@ func run() error {
 		return fmt.Errorf("%w; the results file is unchanged", err)
 	}
 
-	report := eval.Report{Model: c.Model.Name, Date: time.Now(), Results: results,
+	report := eval.Report{Model: name, Date: time.Now(), Results: results,
 		Platform: fmt.Sprintf("%s/%s, %d cores", runtime.GOOS, runtime.GOARCH, runtime.NumCPU())}
 	path := cmp.Or(os.Getenv("EVAL_RESULTS"), "docs/evaluation.md")
 	if err := report.Save(path); err != nil {
@@ -68,6 +76,6 @@ func run() error {
 	if report.MeetsBar() {
 		bar = "meets"
 	}
-	fmt.Printf("\n%d of %d cases passed: %s %s the bar. Results: %s\n", passed, of, c.Model.Name, bar, path)
+	fmt.Printf("\n%d of %d cases passed: %s %s the bar. Results: %s\n", passed, of, name, bar, path)
 	return nil
 }

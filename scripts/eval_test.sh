@@ -42,11 +42,12 @@ model="http://127.0.0.1:$port/v1"
 # 1. What can't be evaluated stops, says why, and leaves the results as they were.
 echo "earlier results" >"$EVAL_RESULTS"
 stops() { # name, text it must print, then the settings
-	local name=$1 text=$2
+	local name=$1 text=$2 was
 	shift 2
+	was=$(cat "$EVAL_RESULTS")
 	if env "$@" make --no-print-directory eval >"$out" 2>&1; then fail "$name: exited 0"; fi
 	expect "$name" "$text"
-	[ "$(cat "$EVAL_RESULTS")" = "earlier results" ] || fail "$name: the results file changed"
+	[ "$(cat "$EVAL_RESULTS")" = "$was" ] || fail "$name: the results file changed"
 }
 stops "no model" "MODEL_URL and MODEL_NAME are not set" A=1
 stops "half a choice" "MODEL_NAME is not set" MODEL_URL="$model"
@@ -60,7 +61,13 @@ for name in fake-handoff fake-invents; do
 	expect "$name" "$name doesn't meet the bar"
 	grep -qF "## \`$name\`" "$EVAL_RESULTS" || fail "$name: has no section in the results"
 done
+# 3. The held-out cases are scored under their own heading, beside the model's other results.
+MODEL_URL="$model" MODEL_NAME=fake-handoff EVAL_CASES=heldout make --no-print-directory eval >"$out" 2>&1 || fail "held out: exited non-zero"
+expect "held out" "6 of 10 cases passed"
+stops "unknown cases" "EVAL_CASES is nope" MODEL_URL="$model" MODEL_NAME=fake-handoff EVAL_CASES=nope
 cp "$EVAL_RESULTS" "$out"
+expect "held out" "## \`fake-handoff, held-out\`"
+expect "held out" "| 6 of 10 | No |"
 expect "fake-handoff" "| 18 of 28 | No |"
 expect "fake-invents" "| needs a person | 0 of 5 | 5 |"
 
