@@ -26,6 +26,7 @@ import (
 	"github.com/cferrante/conversation-handoff/internal/provider"
 	"github.com/cferrante/conversation-handoff/internal/sender"
 	"github.com/cferrante/conversation-handoff/internal/testdb"
+	"github.com/cferrante/conversation-handoff/internal/waiting"
 	"github.com/cferrante/conversation-handoff/internal/webhook"
 	"github.com/cferrante/conversation-handoff/internal/worker"
 )
@@ -538,5 +539,26 @@ func TestARequestForAPersonStopsTheReplyToAQuestionQueuedAheadOfIt(t *testing.T)
 	drain(t, db, []*worker.Worker{app.Worker(db, providerURL, ai.Stub{})})
 	if sent := fake.Sent(); len(sent) != 0 {
 		t.Errorf("sent %+v; want nothing", sent)
+	}
+}
+
+// Criterion 27, through the webhook and a worker: STOP before the conversation went to a person,
+// or at any time after.
+func TestTheWaitingListSaysWhoOptedOut(t *testing.T) {
+	for name, texts := range map[string][]string{"STOP, then a person": {"STOP", "agent"}, "a person, then STOP": {"agent", "STOP"}} {
+		t.Run(name, func(t *testing.T) {
+			db, _, providerURL, deliver := system(t)
+			for i, text := range texts {
+				deliver(fmt.Sprintf("SM-%d", i+1), customer, text)
+				drain(t, db, []*worker.Worker{app.Worker(db, providerURL, ai.Stub{})})
+			}
+			var list strings.Builder
+			if err := waiting.Print(context.Background(), db, &list); err != nil {
+				t.Fatal(err)
+			}
+			if got := list.String(); !strings.Contains(got, customer) || !strings.Contains(got, "opted out: don't text them") {
+				t.Errorf("want %s listed, and marked as opted out; got:\n%s", customer, got)
+			}
+		})
 	}
 }

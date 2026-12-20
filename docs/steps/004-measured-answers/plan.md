@@ -53,11 +53,12 @@ How the step is built, part by part, before any row.
 | 004.5 | The settings `MODEL_URL`, `MODEL_NAME` and `MODEL_API_KEY`; the worker says at start which AI it uses. Until 004.7 it refuses to start with a model set, rather than let the stub answer for it | One of the two set alone is accepted | Criterion 6 for the worker; criterion 7 for the flag | ✅ |
 | 004.6 | The model client: the request, the checks on the answer, the limits, the token counts, and errors that keep the API's text apart, in a package shared with the provider's client; the handler adds the notice | An answer that names no fact is accepted; the key follows a redirect | Criteria 8, 11 and 16 at the client, 9 at the handler, and 7, 12, 14 and 26 for a call. 17 was met by 004.3 | ✅ |
 | 004.7 | The worker uses the model when one is set: the lease, the log line for each call; a fake model for the tests; the architecture diagram's text and `AGENTS.md` | The lease is shorter than the two limits together; a question with a model set gets the stub's reply | Criteria 7, 9 to 14, 16 to 18 and 26, end to end against the fake model | ✅ |
+| 004.14 | `make waiting` marks a customer who has opted out; criterion 27 in the spec; `AGENTS.md`. Found while reviewing 004.7; release 0.2.0 has the gap too | A customer texts `STOP` after their conversation went to a person, and the list doesn't say so | Criterion 27 | ✅ |
 | 004.8 | `make run` with and without a model: the check before it starts, the names in the output, the sample brand's facts, the third customer | The output doesn't say the replies are a stub's; a missing model is found only after the services start | Criteria 1 to 4, and 6 for `make run` | Not started |
 | 004.9 | `make eval`: the 28 cases, their checks, and the results file | A known wrong answer is marked as passed; a failed call is left out | Criteria 5 and 20, and 26 for the results; a second model's run leaves the first one's alone | Not started |
 | 004.10 | Run it on `granite4:micro`, `llama3.2:3b` and `llama3.1`, tune the instructions, and commit the results. Compare, on the same model, instructions and cases, the facts' names listed in the request's format and not; keep the better | None: measured, not tested. The first run of each model, before any tuning, goes in Evidence | Criterion 21, the README aside: a model meets the bar | Not started |
 | 004.11 | The README: how to turn a model on, the suggested model and its download size, a dated sample conversation, the results | None: documents only. Its commands are run as written | The rest of criterion 21; each command gives the output shown | Not started |
-| 004.12 | Close the step and M3: review in a fresh context, findings recorded, the README's Status and the roadmap updated, `CHANGELOG.md` section 0.3.0 | None: documents only | Every finding has an outcome; `make verify` and the Mac check pass | Not started |
+| 004.12 | Close the step and M3: review in a fresh context, findings recorded, the README's Status and the roadmap updated, `CHANGELOG.md` section 0.3.0, with 004.13 and 004.14 under Fixed | None: documents only | Every finding has an outcome; `make verify` and the Mac check pass | Not started |
 
 ## Evidence
 
@@ -118,6 +119,10 @@ problem was found goes in the commit body, not here.
 | 004.7 | Break: *the key is in what is said at start; the reply is logged; the model's text is in the error* | All three caught |
 | 004.7 | Break: *failed calls aren't logged; a call that wasn't made is; a handoff is logged as an answer; tokens not reported are logged as 0* | All four caught |
 | 004.7 | Break: *a handoff is saved after an opt-out* | Caught |
+| 004.14 | Failed first | `STOP` before the handoff, after it, and saved in the same moment as a model's handoff: each was listed with no word of the opt-out |
+| 004.14 | Passes | The `waiting` and `app` tests |
+| 004.14 | Break: *any brand's opt-out counts; any customer's counts* | Both caught |
+| 004.14 | Break: *a customer who opted out is left off the list* | Caught |
 
 ## Deviations
 

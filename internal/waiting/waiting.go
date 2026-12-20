@@ -24,11 +24,13 @@ var reasons = map[string]string{
 }
 
 // listSQL gives one row per reason, and one without a reason for a conversation that has none.
-// waiting_since is empty for one that was waiting before times were kept. unconfirmed is a reply that was recorded, so the
-// provider may have been asked to send it, and never confirmed.
+// waiting_since is empty for one that was waiting before times were kept. unconfirmed is a reply
+// that was recorded, so the provider may have been asked to send it, and never confirmed.
+// opted_out is read as the list is made, so it doesn't matter when the customer opted out.
 const listSQL = `
 select c.id, c.customer_number, b.name, c.waiting_since, h.reason, h.created_at, m.body, h.error,
-       exists (select 1 from outbound_messages o where o.reply_to = h.message_id and o.sent_at is null) as unconfirmed
+       exists (select 1 from outbound_messages o where o.reply_to = h.message_id and o.sent_at is null) as unconfirmed,
+       exists (select 1 from opt_outs x where x.brand_id = c.brand_id and x.customer_number = c.customer_number) as opted_out
 from conversations c
 join brands b on b.id = c.brand_id
 left join handoffs h on h.conversation_id = c.id
@@ -47,6 +49,7 @@ type row struct {
 	At              *time.Time
 	Message, Error  *string
 	Unconfirmed     bool
+	OptedOut        bool
 }
 
 // Print writes every conversation in state waiting to out, the longest wait first. It only
@@ -74,6 +77,9 @@ func Print(ctx context.Context, db *pgxpool.Pool, out io.Writer) error {
 				since = "since " + r.Since.Local().Format(minute)
 			}
 			fmt.Fprintf(&list, "%d. %s, %s, waiting %s\n", n, r.Customer, r.Brand, since)
+			if r.OptedOut {
+				list.WriteString("   opted out: don't text them\n")
+			}
 		}
 		if r.Reason == nil {
 			list.WriteString("   no reason was recorded\n")

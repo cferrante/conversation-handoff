@@ -186,3 +186,74 @@ func TestAnOldWaitIsNotHiddenByALaterReason(t *testing.T) {
 		t.Errorf("the recent wait isn't second, with its own start:\n%s", got)
 	}
 }
+
+const optedOut = "opted out: don't text them"
+
+func (f *fixture) optOut(brand uuid.UUID, number string) {
+	f.t.Helper()
+	f.exec("insert into opt_outs (tenant_id, brand_id, customer_number) values ($1, $2, $3)", f.tenant, brand, number)
+}
+
+// Criterion 27: whoever picks up a conversation is told that the customer has opted out. It
+// stays listed, since they may still have a problem to look into. Another customer's opt-out,
+// or this one's from another brand, isn't theirs.
+func TestACustomerWhoOptedOutIsListedAndMarked(t *testing.T) {
+	f := newFixture(t)
+	nine := time.Date(2026, 12, 19, 9, 0, 0, 0, time.Local)
+	f.handoff(f.conversation("+15550101", "waiting"), "asked", "agent", "", nine)
+	f.handoff(f.conversation("+15550102", "waiting"), "asked", "agent", "", nine.Add(time.Hour))
+	other := uuid.Must(uuid.NewV7())
+	f.exec("insert into brands (id, tenant_id, name) values ($1, $2, 'Other Brand')", other, f.tenant)
+	f.optOut(f.brand, "+15550101")
+	f.optOut(other, "+15550102")
+	want := `2 conversations wait for a person, the longest wait first.
+
+1. +15550101, Sample Brand, waiting since 2026-12-19 09:00
+   opted out: don't text them
+   2026-12-19 09:00  asked for a person: "agent"
+2. +15550102, Sample Brand, waiting since 2026-12-19 10:00
+   2026-12-19 10:00  asked for a person: "agent"
+`
+	if got := f.print(); got != want {
+		t.Errorf("got:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+// Criterion 27, in the same moment: the AI's handoff is being saved while the webhook saves the
+// customer's STOP. The handoff can't see the opt-out yet and is kept, so the list has to say it.
+func TestAnOptOutSavedDuringAHandoffIsMarked(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	f := newFixture(t)
+	conv, msg := f.conversation("+15550101", "ai"), uuid.Must(uuid.NewV7())
+	f.exec(`insert into messages (id, tenant_id, brand_id, conversation_id, provider_message_id, to_number, body)
+		values ($1, $2, $3, $4, 'SM-1', '+15550199', 'do you sell gift cards?')`, msg, f.tenant, f.brand, conv)
+	tx, err := f.db.Begin(ctx) // the webhook's save: it holds the conversation, then records the opt-out
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	if _, err := tx.Exec(ctx, "update conversations set state = state where id = $1", conv); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx, "insert into opt_outs (tenant_id, brand_id, customer_number) values ($1, $2, '+15550101')", f.tenant, f.brand); err != nil {
+		t.Fatal(err)
+	}
+	saved := make(chan error, 1)
+	go func() { saved <- handoff.Save(ctx, f.db, msg, handoff.NoAnswer) }()
+	for waits := 0; waits == 0; time.Sleep(5 * time.Millisecond) {
+		if err := f.db.QueryRow(ctx, `select count(*) from pg_stat_activity
+			where datname = current_database() and wait_event_type = 'Lock'`).Scan(&waits); err != nil {
+			t.Fatalf("the handoff was never seen waiting for the conversation: %v", err)
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-saved; err != nil {
+		t.Fatal(err)
+	}
+	if got := f.print(); !strings.Contains(got, "+15550101") || !strings.Contains(got, optedOut) {
+		t.Errorf("the list doesn't say the customer opted out:\n%s", got)
+	}
+}

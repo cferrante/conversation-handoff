@@ -6,6 +6,9 @@ Approved
 
 Once Approved, a change adds a line here: "Amended YYYY-MM-DD: what changed, and why".
 
+Amended 2026-12-20: criterion 27 added. The waiting list didn't show that a customer had opted out,
+so a person working from it could have texted them.
+
 ## Outcome
 
 Customers get answers drawn only from the brand's own facts, or a person. How often that is right
@@ -79,6 +82,7 @@ rule and a number.
 | 24 | A question was answered | The customer sends another | The model is sent only the new one |
 | 25 | A reply is recorded but the provider hasn't confirmed it | A newer message is saved, and the first message's job runs again | The recorded reply is sent as it was, once. The model is sent only the newer message |
 | 26 | An API that reports the tokens of a call, and one that doesn't | The model is called by the worker, and by the evaluation | The log line and the results hold the counts as reported; where there are none they say "not reported", never 0 |
+| 27 | A conversation waits for a person | The customer opts out, before, during or after the handoff | `make waiting` still lists it, marked "opted out: don't text them" |
 
 ### The evaluation
 
