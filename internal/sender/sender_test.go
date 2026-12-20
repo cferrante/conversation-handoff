@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -244,5 +245,52 @@ func TestAReplyIsDroppedWheneverTheStateIsNotAI(t *testing.T) {
 	}
 	if got := f.fake.Sent(); len(got) != 0 {
 		t.Fatalf("sent %+v in state waiting; want nothing", got)
+	}
+}
+
+// whileSaving runs Send while a save of the same conversation is under way: save does what the
+// webhook's transaction does, and commits only once Send is seen waiting for the conversation.
+func (f *fixture) whileSaving(r conversation.Reply, save func(exec func(sql string, args ...any))) {
+	f.t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	tx, err := f.db.Begin(ctx)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	exec := func(sql string, args ...any) {
+		f.t.Helper()
+		if _, err := tx.Exec(ctx, sql, args...); err != nil {
+			f.t.Fatalf("%.60s: %v", sql, err)
+		}
+	}
+	exec("update conversations set customer_number = customer_number where id = $1", r.ConversationID) // the webhook's lock
+	save(exec)
+	sent := make(chan error, 1)
+	go func() { sent <- f.sender(nil).Send(ctx, r) }()
+	for waiting := false; !waiting; time.Sleep(5 * time.Millisecond) {
+		if err := f.db.QueryRow(ctx, `select exists (select 1 from pg_stat_activity
+			where datname = current_database() and wait_event_type = 'Lock')`).Scan(&waiting); err != nil {
+			f.t.Fatalf("Send never waited for the save: %v", err)
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		f.t.Fatal(err)
+	}
+	if err := <-sent; err != nil {
+		f.t.Fatalf("Send: %v", err)
+	}
+}
+
+// A STOP being saved at the moment a reply is checked: the webhook answers "OK" when its save
+// commits, and from then on nothing may be sent.
+func TestAnOptOutSavedWhileTheReplyIsCheckedStopsIt(t *testing.T) {
+	f := newFixture(t)
+	f.whileSaving(f.reply(f.conv, firstNumber), func(exec func(string, ...any)) {
+		exec("insert into opt_outs (tenant_id, brand_id, customer_number) values ($1, $2, $3)", f.tenant, f.brand, customer)
+	})
+	if got := f.fake.Sent(); len(got) != 0 {
+		t.Errorf("sent %+v after the opt-out was saved; want nothing", got)
 	}
 }

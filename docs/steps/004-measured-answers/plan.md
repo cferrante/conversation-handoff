@@ -48,6 +48,7 @@ How the step is built, part by part, before any row.
 | 004.1 | The `brand_facts` table (migration 0008), and reading one brand's facts with the 2,000-character limit; `docs/data-model.md` | The table doesn't exist; then facts of 2,001 characters are returned | One brand's facts are read and no other's; too many is an error that names the limit | ✅ |
 | 004.2 | The reason `no_answer` (migration 0009), its words in `make waiting`, and nothing saved for a number that has opted out; `docs/data-model.md` | The database refuses the reason; a handoff is saved after `STOP` | Criterion 19; criterion 15 for the handoff after `STOP` | ✅ |
 | 004.3 | The AI gets the facts and messages, and returns an answer or a handoff; the handler acts on both. The stub still answers | A handoff from the AI is sent to the customer as a reply | Criterion 10; the sample conversation is unchanged | ✅ |
+| 004.13 | The sender sees an opt-out that is saved while it waits for the conversation; `AGENTS.md`. Found while building 004.4, whose check works the same way; release 0.2.0 has it too | A reply goes out after a `STOP` saved during the check | Criterion 15 for `STOP`, at that moment | ✅ |
 | 004.4 | Unanswered messages get one reply together: the check before asking and the one before sending; an "Amended" line in 003's spec; the invariants in `AGENTS.md` | Two queued questions get two replies; a question gets its reply though `agent` arrived while the AI worked | Criteria 15 and 22 to 25 | Not started |
 | 004.5 | The settings `MODEL_URL`, `MODEL_NAME` and `MODEL_API_KEY`; the worker says at start which AI it uses | One of the two set alone is accepted | Criterion 6 for the worker; criterion 7 for the flag | Not started |
 | 004.6 | The model client: the request, the checks on the answer, the notice, the limits, the token counts, and errors that keep the API's text apart | An answer that names no fact is accepted; the key follows a redirect | Criteria 8 and 9, 11, 16 and 17 at the client, and 7, 12, 14 and 26 for a call | Not started |
@@ -82,6 +83,8 @@ problem was found goes in the commit body, not here.
 | 004.3 | Break: *a handoff with a reply beside it is sent* | Caught: "sent [… Body:Sorry, …]; want nothing" |
 | 004.3 | Break: *the wrong reason is saved* | Caught: "reason \"asked\"; want … no_answer" |
 | 004.3 | Break: *the last handoff word is given, not the first* | Caught: "HandoffWord:human", "HandoffWord:staff" |
+| 004.13 | Failed first | Five runs of five, with the opt-out committed while the sender waited for the conversation: "sent [… Body:an AI reply}] after the opt-out was saved; want nothing" |
+| 004.13 | Passes | Twenty runs of twenty, and the other `sender` tests |
 
 ## Deviations
 

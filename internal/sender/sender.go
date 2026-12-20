@@ -38,11 +38,18 @@ func (s *Sender) Send(ctx context.Context, r conversation.Reply) error {
 		var tenant, brand uuid.UUID
 		var optedOut bool
 		err := tx.QueryRow(ctx, `
-			select c.state, c.version, c.tenant_id, c.brand_id,
-			       exists (select 1 from opt_outs o where o.brand_id = c.brand_id and o.customer_number = c.customer_number)
-			from conversations c where c.id = $1 for update`, r.ConversationID).Scan(&state, &version, &tenant, &brand, &optedOut)
+			select state, version, tenant_id, brand_id
+			from conversations where id = $1 for update`, r.ConversationID).Scan(&state, &version, &tenant, &brand)
 		if err != nil {
 			return fmt.Errorf("sender: read conversation: %w", err)
+		}
+		// Asked in its own statement, once the row is locked. A statement sees other tables as they
+		// were when it began, so one that also waited for the lock would miss an opt-out saved
+		// during the wait.
+		err = tx.QueryRow(ctx, `select exists (select 1 from opt_outs o join conversations c
+			on o.brand_id = c.brand_id and o.customer_number = c.customer_number where c.id = $1)`, r.ConversationID).Scan(&optedOut)
+		if err != nil {
+			return fmt.Errorf("sender: read opt-outs: %w", err)
 		}
 		switch {
 		case optedOut:
