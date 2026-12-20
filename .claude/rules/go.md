@@ -18,6 +18,6 @@ paths:
 - Errors are wrapped with the package's name and what was being done
   (`fmt.Errorf("sender: record reply: %w", err)`); a service logs with `log/slog`, never
   the signing secret, a message body or another system's answer, which can repeat one
-  (`provider.AnswerError` keeps it out of the error's text).
+  (`internal/apierror` keeps it out of the error's text).
 - Ports, addresses and the database URL are settings read through `internal/config`;
   nothing is hard-coded in a program.

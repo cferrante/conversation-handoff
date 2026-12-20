@@ -12,6 +12,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
+	"github.com/cferrante/conversation-handoff/internal/apierror"
 	"github.com/cferrante/conversation-handoff/internal/provider"
 )
 
@@ -30,7 +31,7 @@ func TestAnAnswerOtherThan2xxIsAnError(t *testing.T) {
 			t.Errorf("answer %d: Send returned nil; want an error", code)
 			continue
 		}
-		var answer *provider.AnswerError
+		var answer *apierror.AnswerError
 		if !errors.As(err, &answer) || answer.Status != code || answer.Detail() != "the provider's reason" {
 			t.Errorf("answer %d: error %#v doesn't carry the status and the provider's reason", code, err)
 		}
@@ -73,7 +74,7 @@ func TestARedirectIsNotAConfirmedSend(t *testing.T) {
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
 	err := (&provider.HTTPClient{BaseURL: srv.URL}).Send(context.Background(), provider.Message{Key: "k"})
-	var answer *provider.AnswerError
+	var answer *apierror.AnswerError
 	if !errors.As(err, &answer) || answer.Status != http.StatusFound || followed.Load() {
 		t.Errorf("a redirected send: error %v, followed %v; want an error with the status 302, not followed", err, followed.Load())
 	}
@@ -111,7 +112,7 @@ func TestEnoughOfALongAnswerIsRead(t *testing.T) {
 	}))
 	defer srv.Close()
 	err := (&provider.HTTPClient{BaseURL: srv.URL}).Send(context.Background(), provider.Message{Key: "k"})
-	var answer *provider.AnswerError
+	var answer *apierror.AnswerError
 	if !errors.As(err, &answer) {
 		t.Fatal(err)
 	}
