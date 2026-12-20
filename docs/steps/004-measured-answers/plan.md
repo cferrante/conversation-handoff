@@ -45,7 +45,7 @@ How the step is built, part by part, before any row.
 
 | ID | Work | Test that must fail first | Done when | Status |
 |---|---|---|---|---|
-| 004.1 | The `brand_facts` table (migration 0008), and reading one brand's facts with the 2,000-character limit; `docs/data-model.md` | The table doesn't exist; then facts of 2,001 characters are returned | One brand's facts are read and no other's; too many is an error that names the limit | Not started |
+| 004.1 | The `brand_facts` table (migration 0008), and reading one brand's facts with the 2,000-character limit; `docs/data-model.md` | The table doesn't exist; then facts of 2,001 characters are returned | One brand's facts are read and no other's; too many is an error that names the limit | ✅ |
 | 004.2 | The reason `no_answer` (migration 0009), its words in `make waiting`, and nothing saved for a number that has opted out; `docs/data-model.md` | The database refuses the reason; a handoff is saved after `STOP` | Criterion 19; criterion 15 for the handoff after `STOP` | Not started |
 | 004.3 | The AI gets the facts and messages, and returns an answer or a handoff; the handler acts on both. The stub still answers | A handoff from the AI is sent to the customer as a reply | Criterion 10; the sample conversation is unchanged | Not started |
 | 004.4 | Unanswered messages get one reply together: the check before asking and the one before sending; an "Amended" line in 003's spec; the invariants in `AGENTS.md` | Two queued questions get two replies; a question gets its reply though `agent` arrived while the AI worked | Criteria 15 and 22 to 25 | Not started |
@@ -66,7 +66,12 @@ problem was found goes in the commit body, not here.
 
 | ID | Check | Result |
 |---|---|---|
-| 004.1 | Failed first | Not run yet |
+| 004.1 | Failed first | Against a bare table with no rules and a reader that returned one wrong fact: "ForBrand = [{Name:stub Body:stub}]; want [{Name:hours …} {Name:returns …}]", "over the limit: 1 facts, error <nil>", "the same name again: saved; want 23505". The first run, with no table, stopped at the inserts and isn't counted |
+| 004.1 | Passes | The `facts` and `schema` tests. `docs/data-model.md` has the same 68 columns as a migrated database, `schema_migrations` aside |
+| 004.1 | Break: *every brand's facts are read* | Caught: the other brand's "Always open." is in the result |
+| 004.1 | Break: *bytes are counted, not characters* | Caught: 2,000 characters refused as 3,998 |
+| 004.1 | Break: *part of the facts is returned over the limit* | Caught: "1 facts; want none" |
+| 004.1 | Break: *no limit* | Caught: "2 facts, error <nil>" |
 
 ## Deviations
 

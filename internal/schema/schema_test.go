@@ -61,7 +61,7 @@ func TestMigrateCreatesTheTablesAndCanRunAgain(t *testing.T) {
 	}
 	for _, table := range []string{
 		"tenants", "brands", "brand_numbers", "conversations", "messages", "jobs",
-		"opt_outs", "outbound_messages", "handoffs",
+		"opt_outs", "outbound_messages", "handoffs", "brand_facts",
 	} {
 		var n int
 		if err := db.QueryRow(ctx,

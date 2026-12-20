@@ -11,6 +11,7 @@ erDiagram
     brands ||--o{ brand_numbers : "texts from"
     brands ||--o{ conversations : has
     brands ||--o{ opt_outs : "may not text"
+    brands ||--o{ brand_facts : "answers from"
     conversations ||--o{ messages : receives
     conversations ||--o{ outbound_messages : sends
     conversations ||--o{ handoffs : "waits because of"
@@ -33,6 +34,14 @@ erDiagram
         text number PK
         uuid tenant_id FK
         uuid brand_id FK
+        timestamptz created_at
+    }
+    brand_facts {
+        uuid id PK
+        uuid tenant_id FK
+        uuid brand_id FK,UK
+        text name UK "unique per brand; an answer names it"
+        text body
         timestamptz created_at
     }
     conversations {
