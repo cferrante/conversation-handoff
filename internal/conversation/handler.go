@@ -5,7 +5,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -160,11 +162,33 @@ func (h *Handler) ask(ctx context.Context, message, brand uuid.UUID) (ai.Answer,
 		return ai.Answer{}, fmt.Errorf("conversation: %w", err)
 	}
 	req := ai.Request{Facts: known, MaxReply: maxReply, Messages: unanswered}
+	start := time.Now()
 	answer, err := h.AI.Reply(ctx, req)
+	if answer.Model != "" {
+		logCall(message, answer, err, time.Since(start))
+	}
 	if err != nil {
 		return ai.Answer{}, fmt.Errorf("conversation: AI reply: %w", err)
 	}
 	return answer, nil
+}
+
+// logCall logs one call to a model: what it cost and how it ended, never what was said. The
+// reason for a failure is in the log line of the try.
+func logCall(message uuid.UUID, a ai.Answer, err error, took time.Duration) {
+	outcome := "answer"
+	switch {
+	case err != nil:
+		outcome = "failed"
+	case a.Handoff:
+		outcome = "handoff"
+	}
+	var read, written any = "not reported", "not reported"
+	if a.Tokens.Reported {
+		read, written = a.Tokens.Read, a.Tokens.Written
+	}
+	slog.Info("conversation: asked the model", "message", message, "model", a.Model, "outcome", outcome,
+		"took", took.Round(time.Millisecond), "tokens_read", read, "tokens_written", written, "facts", a.Facts)
 }
 
 // GiveUp hands a message that failed too many times to a person, with the last failure. What

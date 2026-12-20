@@ -22,7 +22,10 @@ type Answer struct {
 	Handoff       bool     // a person should answer; Reply is then not for the customer
 	SaysAutomated bool     // the reply itself says that no person wrote it
 	Facts         []string // the names of the facts a model's reply is drawn from
-	Tokens        Tokens   // set even when a model's answer is refused: it was still paid for
+
+	// Model and Tokens are set even when the call fails: it was still made, and maybe paid for.
+	Model  string // the model that was asked, empty if none was
+	Tokens Tokens
 }
 
 // Tokens is what a call to a model read and wrote, as its API counted them.

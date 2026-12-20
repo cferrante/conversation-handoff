@@ -348,8 +348,8 @@ func TestTheWaitsBetweenTries(t *testing.T) {
 }
 
 // A message that fails every time goes to a person after five tries, with the error, and a
-// message sent afterwards isn't blocked. When two wait, the newer is tried, for both. The provider's answer, which can
-// repeat the customer's text, is saved but never logged.
+// message sent afterwards isn't blocked. When two wait, the newer is tried, for both. The
+// provider's answer, which can repeat the customer's text, is saved but never logged.
 func TestAMessageThatAlwaysFailsGoesToAPerson(t *testing.T) {
 	t.Run("the provider", func(t *testing.T) {
 		db, _, _, deliver := system(t)

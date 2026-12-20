@@ -46,6 +46,12 @@ func (c *Client) Reply(ctx context.Context, req Request) (Answer, error) {
 	if len(req.Facts) == 0 || length > maxMessages {
 		return Answer{Handoff: true}, nil
 	}
+	answer, err := c.ask(ctx, req)
+	answer.Model = c.Name
+	return answer, err
+}
+
+func (c *Client) ask(ctx context.Context, req Request) (Answer, error) {
 	body, err := json.Marshal(c.chat(req))
 	if err != nil {
 		return Answer{}, fmt.Errorf("%s: %w", op, err)

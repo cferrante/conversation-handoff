@@ -143,11 +143,11 @@ func TestAnAnswerOrAHandoffAndItsTokens(t *testing.T) {
 		body string
 		want ai.Answer
 	}{
-		"an answer":                    {said(answer, "stop"), ai.Answer{Reply: "We open at 9.", Facts: []string{"hours"}, Tokens: counted}},
-		"a handoff":                    {said(`{"action":"handoff","reply":"","facts":[]}`, "stop"), ai.Answer{Handoff: true, Tokens: counted}},
-		"a handoff with a reply in it": {said(`{"action":"handoff","reply":"Sorry!","facts":["hours"]}`, "stop"), ai.Answer{Handoff: true, Tokens: counted}},
-		"no token counts":              {noCounts(""), ai.Answer{Handoff: true}},
-		"half the token counts":        {noCounts(`,"usage":{"prompt_tokens":205}`), ai.Answer{Handoff: true}},
+		"an answer":                    {said(answer, "stop"), ai.Answer{Reply: "We open at 9.", Facts: []string{"hours"}, Model: "m", Tokens: counted}},
+		"a handoff":                    {said(`{"action":"handoff","reply":"","facts":[]}`, "stop"), ai.Answer{Handoff: true, Model: "m", Tokens: counted}},
+		"a handoff with a reply in it": {said(`{"action":"handoff","reply":"Sorry!","facts":["hours"]}`, "stop"), ai.Answer{Handoff: true, Model: "m", Tokens: counted}},
+		"no token counts":              {noCounts(""), ai.Answer{Handoff: true, Model: "m"}},
+		"half the token counts":        {noCounts(`,"usage":{"prompt_tokens":205}`), ai.Answer{Handoff: true, Model: "m"}},
 	} {
 		c, _ := model(t, http.StatusOK, tc.body)
 		if got, err := c.Reply(context.Background(), question("when do you open?")); err != nil || !reflect.DeepEqual(got, tc.want) {
@@ -188,8 +188,8 @@ func TestAnAnswerThatCantBeAcceptedIsAFailedTry(t *testing.T) {
 		t.Errorf("320 characters: error %v; want them accepted", err)
 	}
 	c, _ = model(t, http.StatusOK, said("We open at 9.", "stop"))
-	if got, _ := c.Reply(context.Background(), question("hi")); !got.Tokens.Reported {
-		t.Error("a refused answer lost its token counts; it was still paid for")
+	if got, _ := c.Reply(context.Background(), question("hi")); !got.Tokens.Reported || got.Model != "m" {
+		t.Error("a refused answer lost its model or its token counts; it was still paid for")
 	}
 }
 

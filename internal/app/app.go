@@ -21,8 +21,12 @@ import (
 	"github.com/cferrante/conversation-handoff/internal/worker"
 )
 
-// Lease is how long a worker holds a job before another worker may claim it.
-const Lease = 30 * time.Second
+// ModelLimit is how long a model has for one answer.
+const ModelLimit = 60 * time.Second
+
+// Lease is how long a worker holds a job before another worker may claim it. It is written as the
+// longest waits of one try, with 20 s for the rest, so it can't fall behind them.
+const Lease = ModelLimit + provider.Timeout + 20*time.Second
 
 // ReleaseDelay keeps back a job whose conversation another worker still holds, so other
 // conversations' jobs are claimed meanwhile. One second is a starting value, short against
@@ -30,8 +34,9 @@ const Lease = 30 * time.Second
 const ReleaseDelay = time.Second
 
 // RetryWaits are the waits between a failed message's tries: five tries in all, then a person
-// has it, about 3 to 4 minutes after it came. They are starting values, to be tuned once there
-// are real failures to look at (decision 009).
+// has it, about 3 to 4 minutes after it came, or under 9 if each try waits for a model that
+// never answers. They are starting values, to be tuned once there are real failures to look at
+// (decision 009).
 var RetryWaits = []time.Duration{5 * time.Second, 15 * time.Second, 45 * time.Second, 135 * time.Second}
 
 // API serves POST /webhook: the signature check, then the save.
@@ -45,7 +50,8 @@ func API(db *pgxpool.Pool, secret []byte) http.Handler {
 // when no model was chosen: it never stands in for one (decision 012).
 func ChooseAI(m config.Model) (ai.Replier, string, error) {
 	if m.IsSet() {
-		return nil, "", errors.New("MODEL_URL and MODEL_NAME are set, but this version can't use a model yet; unset both")
+		return &ai.Client{URL: m.URL, Name: m.Name, APIKey: m.APIKey, Timeout: ModelLimit},
+			fmt.Sprintf("the model %s at %s", m.Name, m.URL), nil
 	}
 	return ai.Stub{}, "a stub, not a model: every message gets the same reply (MODEL_URL and MODEL_NAME choose a model)", nil
 }

@@ -47,8 +47,12 @@ How work is done here: [CONTRIBUTING.md](CONTRIBUTING.md).
 | Messages still unanswered get one reply together, on the newest one's turn; a reply not yet recorded is dropped once a newer message is saved, and a recorded one is sent as it was | `conversation`: `TestUnansweredMessagesAreAnsweredTogetherOnTheNewestsTurn`, `TestAnsweredMessagesAreNotGivenToTheAIAgain`, `TestARecordedReplyIsPassedOnThoughANewerMessageWaits`; `sender`: `TestAReplyIsDroppedOnceANewerMessageIsSaved`, `TestARecordedReplyIsSentThoughANewerMessageWaits`; `app`: `TestAMessageSentWhileTheAIWorks` |
 | Each inbound message gets at most one reply, and once it is recorded the AI isn't asked again | `sender`: `TestARedeliveredReplyIsNotSentAgain`, `TestAFailedProviderCallIsRetriedAndSentOnce`; `conversation`: `TestARecordedReplyIsPassedOnWithoutAskingTheAIAgain` |
 | A message that keeps failing is tried five times, then goes to a person with the error; a crash counts as a failure, a hand-back or an ordinary stop doesn't | `worker`: `TestAMessageThatAlwaysFailsIsGivenUpAfterItsWaits`, `TestAMessageThatCrashesTheWorkerIsGivenUpUnhandled`, `TestAnOrdinaryStopIsNotAFailure`; `queue` contract suite; `app`: `TestAMessageThatAlwaysFailsGoesToAPerson` |
-| The logs never hold a message's text or the provider's answer | `app`: `TestAFailedSendLogsNoCustomerText`, `TestAMessageThatAlwaysFailsGoesToAPerson` |
-| The signing secret comes from the environment only, never a flag | `config`: `TestSecretComesFromTheEnvironmentOnly` |
+| A model's answer is sent only if it names facts the brand has; one that can't be accepted is a failed try, and the stub never replaces a chosen model | `ai`: `TestAnAnswerThatCantBeAcceptedIsAFailedTry`; `app`: `TestAModelThatKeepsFailingGoesToAPerson`, `TestAChosenModelAnswersAndIsNamed` |
+| A model is sent one brand's facts and no other's | `facts`: `TestABrandsFactsAreAllReadAndNoOthers`; `app`: `TestAQuestionIsAnsweredByTheModel` |
+| A job's lease outlasts the model's and the provider's time limits together | `app`: `TestTheLeaseOutlastsTheModelAndTheProvider` |
+| The logs never hold a message's text, a reply, or what the provider or a model's API answered | `app`: `TestAFailedSendLogsNoCustomerText`, `TestAMessageThatAlwaysFailsGoesToAPerson`, `TestAQuestionIsAnsweredByTheModel`, `TestAModelThatKeepsFailingGoesToAPerson` |
+| The signing secret and the model's key come from the environment only, never a flag | `config`: `TestSecretComesFromTheEnvironmentOnly`, `TestTheModelsKeyHasNoFlag` |
+| The model's key goes to its own address only, and is in no log or saved error | `ai`: `TestARedirectIsNotFollowedAndTheKeyStays`, `TestAnApisErrorKeepsItsTextApartAndLosesTheKey`; `app`: `TestAModelThatKeepsFailingGoesToAPerson` |
 
 ## Gotchas
 

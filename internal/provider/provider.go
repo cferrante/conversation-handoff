@@ -33,13 +33,16 @@ const maxAnswer = 4096
 // op names a send in its errors.
 const op = "provider: send"
 
+// Timeout is how long the provider has to answer a send.
+const Timeout = 10 * time.Second
+
 // IdempotencyHeader carries the message's key.
 const IdempotencyHeader = "Idempotency-Key"
 
 // HTTPClient sends through the provider's HTTP API: POST {BaseURL}/messages.
 type HTTPClient struct {
 	BaseURL string
-	HTTP    *http.Client // nil means a client with a 10-second timeout
+	HTTP    *http.Client // nil means a client with the time limit Timeout
 }
 
 func (c *HTTPClient) Send(ctx context.Context, m Message) error {
@@ -53,7 +56,7 @@ func (c *HTTPClient) Send(ctx context.Context, m Message) error {
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set(IdempotencyHeader, m.Key)
-	hc := http.Client{Timeout: 10 * time.Second}
+	hc := http.Client{Timeout: Timeout}
 	if c.HTTP != nil {
 		hc = *c.HTTP
 	}
