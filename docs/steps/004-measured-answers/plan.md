@@ -20,7 +20,7 @@ How the step is built, part by part, before any row.
 | Checking the answer | A pure function of the model's text and the fact names, tested without a server |
 | Errors | The provider client's way of keeping another system's answer out of an error's text moves to a package that both clients use |
 | Time limits | Constants beside each other in `internal/app`. The lease is written as the sum of the model's limit, the provider's and 20 s, so it can't fall behind them |
-| `make run` | `scripts/run` builds, then runs a small `cmd/modelcheck` when a model is set: one short request through the same client. Only then does it start the services |
+| `make run` | `scripts/run` builds, then runs a small `cmd/modelcheck`: with a model set, it asks the sample's own first question through the same client. Only then does it start the services |
 | `make eval` | `cmd/eval` and `internal/eval`. The cases and the sample store's facts are one JSON file. Each case goes through `intent.Classify`, then the model client |
 | A model for the tests | `internal/fakemodel`, an HTTP server that gives the answers it is told to; `cmd/fakemodel` runs it for `scripts/run_test.sh` |
 
@@ -54,7 +54,7 @@ How the step is built, part by part, before any row.
 | 004.6 | The model client: the request, the checks on the answer, the limits, the token counts, and errors that keep the API's text apart, in a package shared with the provider's client; the handler adds the notice | An answer that names no fact is accepted; the key follows a redirect | Criteria 8, 11 and 16 at the client, 9 at the handler, and 7, 12, 14 and 26 for a call. 17 was met by 004.3 | ✅ |
 | 004.7 | The worker uses the model when one is set: the lease, the log line for each call; a fake model for the tests; the architecture diagram's text and `AGENTS.md` | The lease is shorter than the two limits together; a question with a model set gets the stub's reply | Criteria 7, 9 to 14, 16 to 18 and 26, end to end against the fake model | ✅ |
 | 004.14 | `make waiting` marks a customer who has opted out; criterion 27 in the spec; `AGENTS.md`. Found while reviewing 004.7; release 0.2.0 has the gap too | A customer texts `STOP` after their conversation went to a person, and the list doesn't say so | Criterion 27 | ✅ |
-| 004.8 | `make run` with and without a model: the check before it starts, the names in the output, the sample brand's facts, the third customer | The output doesn't say the replies are a stub's; a missing model is found only after the services start | Criteria 1 to 4, and 6 for `make run` | Not started |
+| 004.8 | `make run` with and without a model: the check before it starts, the names in the output, the sample brand's facts, the third customer | The output doesn't say the replies are a stub's; a missing model is found only after the services start | Criteria 1 to 4, and 6 for `make run` | ✅ |
 | 004.9 | `make eval`: the 28 cases, their checks, and the results file | A known wrong answer is marked as passed; a failed call is left out | Criteria 5 and 20, and 26 for the results; a second model's run leaves the first one's alone | Not started |
 | 004.10 | Run it on `granite4:micro`, `llama3.2:3b` and `llama3.1`, tune the instructions, and commit the results. Compare, on the same model, instructions and cases, the facts' names listed in the request's format and not; keep the better | None: measured, not tested. The first run of each model, before any tuning, goes in Evidence | Criterion 21, the README aside: a model meets the bar | Not started |
 | 004.11 | The README: how to turn a model on, the suggested model and its download size, a dated sample conversation, the results | None: documents only. Its commands are run as written | The rest of criterion 21; each command gives the output shown | Not started |
@@ -123,6 +123,12 @@ problem was found goes in the commit body, not here.
 | 004.14 | Passes | The `waiting` and `app` tests |
 | 004.14 | Break: *any brand's opt-out counts; any customer's counts* | Both caught |
 | 004.14 | Break: *a customer who opted out is left off the list* | Caught |
+| 004.8 | Failed first | With a check that found nothing wrong: "a missing model: output holds: make run: starting"; "no model: output lacks: a stub, not a model"; "it isn't there: error <nil>; want one that says \"ollama pull a-model\"". A first question that was handed off made the run fail |
+| 004.8 | Passes | The `sample`, `config` and `app` tests, `scripts/run_test.sh` and `scripts/run_model_test.sh` |
+| 004.8 | Break: *a failed check doesn't stop the run; a model that is too slow is taken for one that isn't there* | Both caught |
+| 004.8 | Break: *a stub's reply isn't called one; an invented answer isn't pointed out; a reply's second line isn't indented* | All three caught |
+| 004.8 | Break: *the sample waits as long for a model as for the stub* | Caught |
+| 004.8 | Measured | `granite4:micro`: the whole run took 52 s, with other tests running beside it. It answered the first question from the facts and invented an answer to the third customer's, which the output points out. `llama3.2:3b` was stopped by the check: its answer named something that isn't a fact. Both are for 004.10 |
 
 ## Deviations
 

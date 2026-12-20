@@ -20,6 +20,7 @@ func TestDefaultsWhenNothingIsSet(t *testing.T) {
 	}{
 		{config.API, 8091},
 		{config.FakeProvider, 8092},
+		{config.FakeModel, 8093},
 		{config.Worker, 0},
 	} {
 		t.Run(tc.svc.Name, func(t *testing.T) {

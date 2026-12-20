@@ -10,11 +10,15 @@ import (
 	"io"
 	"math/big"
 	"net/http"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/cferrante/conversation-handoff/internal/app"
+	"github.com/cferrante/conversation-handoff/internal/facts"
 	"github.com/cferrante/conversation-handoff/internal/fakeprovider"
 	"github.com/cferrante/conversation-handoff/internal/provider"
 	"github.com/cferrante/conversation-handoff/internal/schema"
@@ -30,8 +34,21 @@ var (
 const (
 	brandName   = "Sample Brand"
 	brandNumber = "+15550199"
-	wait        = 15 * time.Second
 )
+
+const (
+	firstQuestion = "What are your hours?"
+	// uncovered is a question that brandFacts doesn't answer.
+	uncovered = "Do you sell gift cards?"
+)
+
+// brandFacts are what the sample brand has said about itself.
+var brandFacts = []facts.Fact{
+	{Name: "hours", Body: "Open Monday to Friday 9 am to 6 pm, and Saturday 10 am to 4 pm. Closed on Sunday."},
+	{Name: "returns", Body: "Returns are accepted within 30 days with the receipt. Refunds go to the original card."},
+	{Name: "delivery", Body: "Delivery costs $5 and takes 2 to 4 working days. Free for orders over $50."},
+	{Name: "address", Body: "The store is at 12 Example Street. Free parking behind the building."},
+}
 
 // Run is one play of the sample conversation.
 type Run struct {
@@ -39,6 +56,7 @@ type Run struct {
 	APIURL      string
 	ProviderURL string
 	Secret      []byte
+	Model       string // the model the worker asks, empty for the stub
 	Out         io.Writer
 }
 
@@ -69,7 +87,7 @@ func (r *Run) Play(ctx context.Context) error {
 
 	fmt.Fprintf(r.Out, "Sample conversation: a customer at %s texts %s at %s\n\n", customer, brandName, brandNumber)
 
-	question := msg(1, "What are your hours?")
+	question := msg(1, firstQuestion)
 	if err := r.deliverAndWait(ctx, question); err != nil {
 		return err
 	}
@@ -85,11 +103,18 @@ func (r *Run) Play(ctx context.Context) error {
 	}
 	r.step("customer", question.Body+"   (the provider retries the webhook)", "dropped: this message is already saved")
 
-	sent, err := r.waitForSent(ctx, customer, 1)
+	reply, err := r.outcome(ctx, question)
 	if err != nil {
 		return err
 	}
-	r.step("brand", sent[0].Body, "the AI's reply, sent once")
+	replies := 0
+	switch {
+	case reply != "":
+		replies++
+		r.step("brand", reply, r.who()+", sent once")
+	default:
+		r.note(r.noAnswer())
+	}
 
 	agent := msg(2, "agent")
 	if err := r.deliverAndWait(ctx, agent); err != nil {
@@ -117,12 +142,20 @@ func (r *Run) Play(ctx context.Context) error {
 	}
 	r.step("customer", stop.Body, "held for a person: it may be an opt-out, so the AI doesn't answer")
 
+	third := ""
+	if r.Model != "" {
+		if third, err = r.askUncovered(ctx, msg(5, uncovered), customer, second); err != nil {
+			return err
+		}
+	}
+
 	// Each job sends its reply before it is done, so once the last job is done, anything it
 	// would have sent has been sent.
+	total := 0
 	for _, c := range []struct {
 		number string
 		want   int
-	}{{customer, 1}, {second, 0}} {
+	}{{customer, replies}, {second, 0}} {
 		all, err := r.sentTo(ctx, c.number)
 		if err != nil {
 			return err
@@ -130,10 +163,71 @@ func (r *Run) Play(ctx context.Context) error {
 		if len(all) != c.want {
 			return fmt.Errorf("the provider sent %d messages to %s; want %d", len(all), c.number, c.want)
 		}
+		total += len(all)
 	}
-	fmt.Fprintln(r.Out, "\nThe provider sent 1 message in all: nothing after \"agent\", and nothing to the second customer.")
+	if third != "" {
+		total++
+	}
+	messages := "messages"
+	if total == 1 {
+		messages = "message"
+	}
+	fmt.Fprintf(r.Out, "\nThe provider sent %d %s in all: nothing after \"agent\", and nothing to the second customer.\n", total, messages)
 	fmt.Fprintln(r.Out, "To see who waits for a person, and why: make waiting")
 	return nil
+}
+
+// askUncovered plays a third customer, whose question the brand's facts don't cover, and returns
+// the reply if there was one. A model should hand it off; one that answers made the answer up,
+// and the output says so.
+func (r *Run) askUncovered(ctx context.Context, m webhook.Inbound, taken ...string) (reply string, err error) {
+	for m.From = taken[0]; slices.Contains(taken, m.From); {
+		if m.From, err = randomNumber(); err != nil {
+			return "", err
+		}
+	}
+	fmt.Fprintf(r.Out, "\nA third customer, at %s\n\n", m.From)
+	if err := r.deliverAndWait(ctx, m); err != nil {
+		return "", err
+	}
+	r.step("customer", m.Body, "saved; the brand's facts don't say")
+	if reply, err = r.outcome(ctx, m); err != nil {
+		return "", err
+	}
+	if reply == "" {
+		r.note(r.noAnswer())
+		return "", nil
+	}
+	r.step("brand", reply, "the model "+r.Model+" answered, though the brand's facts don't say: it should have handed off")
+	return reply, nil
+}
+
+// outcome is the reply the provider sent to m, whose job is done, or "" if the AI handed m to a
+// person. Anything else is an error.
+func (r *Run) outcome(ctx context.Context, m webhook.Inbound) (string, error) {
+	sent, err := r.sentTo(ctx, m.From)
+	if err != nil {
+		return "", err
+	}
+	if len(sent) == 1 {
+		return sent[0].Body, nil
+	}
+	if len(sent) > 1 {
+		return "", fmt.Errorf("the provider sent %d replies to %q; want one", len(sent), m.Body)
+	}
+	return "", r.wantWaiting(ctx, m, "no_answer")
+}
+
+// who names what wrote a reply, so a stub's is never taken for a model's.
+func (r *Run) who() string {
+	if r.Model == "" {
+		return "a stub's reply"
+	}
+	return "the reply of the model " + r.Model
+}
+
+func (r *Run) noAnswer() string {
+	return "handed to a person: the model " + r.Model + " had no answer in the brand's facts"
 }
 
 // wantWaiting checks that m sent its conversation to a person, for the given reason.
@@ -155,8 +249,12 @@ func (r *Run) step(who, text, what string) {
 	if who == "brand" {
 		arrow = "<-"
 	}
-	fmt.Fprintf(r.Out, "  %-8s %s %s\n             %s\n", who, arrow, text, what)
+	text = strings.ReplaceAll(text, "\n", "\n              ")
+	fmt.Fprintf(r.Out, "  %-8s %s %s\n", who, arrow, text)
+	r.note(what)
 }
+
+func (r *Run) note(what string) { fmt.Fprintf(r.Out, "             %s\n", what) }
 
 func (r *Run) seed(ctx context.Context) error {
 	for _, q := range []struct {
@@ -169,6 +267,12 @@ func (r *Run) seed(ctx context.Context) error {
 	} {
 		if _, err := r.DB.Exec(ctx, q.sql, q.args...); err != nil {
 			return fmt.Errorf("sample: add the sample brand: %w", err)
+		}
+	}
+	for _, f := range brandFacts {
+		if _, err := r.DB.Exec(ctx, `insert into brand_facts (id, tenant_id, brand_id, name, body)
+			values ($1, $2, $3, $4, $5) on conflict do nothing`, uuid.Must(uuid.NewV7()), tenantID, brandID, f.Name, f.Body); err != nil {
+			return fmt.Errorf("sample: add the sample brand's facts: %w", err)
 		}
 	}
 	return nil
@@ -188,16 +292,6 @@ func (r *Run) deliverAndWait(ctx context.Context, m webhook.Inbound) error {
 			where m.provider_message_id = $1 and j.status = 'done'`, m.ProviderMessageID)
 		return n == 1, err
 	})
-}
-
-func (r *Run) waitForSent(ctx context.Context, to string, n int) ([]provider.Message, error) {
-	var sent []provider.Message
-	err := r.poll(ctx, "the AI's reply to reach the provider", func() (bool, error) {
-		var err error
-		sent, err = r.sentTo(ctx, to)
-		return len(sent) >= n, err
-	})
-	return sent, err
 }
 
 func (r *Run) sentTo(ctx context.Context, to string) ([]provider.Message, error) {
@@ -229,7 +323,16 @@ func (r *Run) count(ctx context.Context, sql string, args ...any) (int, error) {
 	return n, err
 }
 
+// patience is how long a step may take. With a model, it is longer than one call to it.
+func (r *Run) patience() time.Duration {
+	if r.Model == "" {
+		return 15 * time.Second
+	}
+	return 15*time.Second + app.ModelLimit
+}
+
 func (r *Run) poll(ctx context.Context, what string, done func() (bool, error)) error {
+	wait := r.patience()
 	deadline := time.Now().Add(wait)
 	for {
 		ok, err := done()

@@ -5,6 +5,8 @@
 # Settings (environment): API_PORT (default 8091), FAKE_PROVIDER_PORT (default 8092),
 # DATABASE_URL (default: create and use the database conversation_handoff over the local
 # socket), GO (the Go command, default go), and the usual libpq variables such as PGHOST.
+# MODEL_URL and MODEL_NAME choose a model to answer, and MODEL_API_KEY is its key if it needs
+# one; with neither of the first two, a stub answers.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -76,6 +78,13 @@ trap cleanup EXIT
 
 echo "make run: building" >&2
 "$GO" build -o "$work/bin/" ./cmd/...
+
+# What will answer, checked before anything starts. The check also loads the model.
+[ -z "${MODEL_URL:-}" ] || echo "make run: checking the model ${MODEL_NAME:-}, which can take a minute to load" >&2
+if ! answers=$("$work/bin/modelcheck" 2>&1); then
+	die "$answers"
+fi
+echo "make run: $answers" >&2
 
 # A new signing secret each run, passed to the services through their environment only:
 # never on a command line, in output or on disk.

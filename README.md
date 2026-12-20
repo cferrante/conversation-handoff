@@ -52,6 +52,7 @@ creates the database `conversation_handoff`; later runs reuse it. From one run:
 ```text
 make run: created the database conversation_handoff
 make run: building
+make run: the replies come from a stub, not a model: every message gets the same reply (MODEL_URL and MODEL_NAME choose a model)
 make run: starting the fake provider on 8092, the API on 8091, and the worker
 
 Sample conversation: a customer at +15551383827 texts Sample Brand at +15550199
@@ -61,7 +62,7 @@ Sample conversation: a customer at +15551383827 texts Sample Brand at +15550199
   customer -> What are your hours?   (the provider retries the webhook)
              dropped: this message is already saved
   brand    <- Thanks for your message. This is the automated assistant; a person can help if you reply AGENT.
-             the AI's reply, sent once
+             a stub's reply, sent once
   customer -> agent
              handed to a person: the conversation is now waiting
   customer -> hello? is anyone there?

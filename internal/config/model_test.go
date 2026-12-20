@@ -43,7 +43,7 @@ func TestOneModelSettingWithoutTheOtherIsRefused(t *testing.T) {
 
 // A program that asks no model isn't stopped by a model's settings.
 func TestProgramsThatAskNoModelIgnoreItsSettings(t *testing.T) {
-	for _, svc := range []config.Service{config.API, config.FakeProvider, config.Waiting, config.Sample} {
+	for _, svc := range []config.Service{config.API, config.FakeProvider, config.FakeModel, config.Waiting} {
 		c, err := config.Load(svc, nil, env(map[string]string{"MODEL_NAME": "llama3.1"}))
 		if err != nil || c.Model != (config.Model{}) {
 			t.Errorf("%s: %+v, %v; want no model and no error", svc.Name, c.Model, err)

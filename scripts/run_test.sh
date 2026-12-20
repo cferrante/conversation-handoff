@@ -69,7 +69,7 @@ fi
 if DATABASE_URL="dbname=$db" API_PORT="$api_port" FAKE_PROVIDER_PORT="$provider_port" \
 	scripts/run >"$out" 2>&1; then
 	expect "full run" "dropped: this message is already saved"
-	expect "full run" "the AI's reply, sent once"
+	expect "full run" "a stub's reply, sent once"
 	expect "full run" "the conversation is now waiting"
 	expect "full run" "held for a person: it may be an opt-out, so the AI doesn't answer"
 	expect "full run" 'The provider sent 1 message in all: nothing after "agent", and nothing to the second customer.'

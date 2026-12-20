@@ -121,9 +121,9 @@ func (h *Handler) Handle(ctx context.Context, job queue.Job) error {
 	})
 }
 
-// maxReply is how many characters an AI's reply may have, the notice aside. It and the notice
+// MaxReply is how many characters an AI's reply may have, the notice aside. It and the notice
 // suit text messages, and are here so that no model client depends on how a reply travels.
-const maxReply = 320
+const MaxReply = 320
 
 // notice says that no person wrote the reply, and how to reach one if the brand has a word for it.
 func notice(handoffWords []string) string {
@@ -161,7 +161,7 @@ func (h *Handler) ask(ctx context.Context, message, brand uuid.UUID) (ai.Answer,
 	if err != nil {
 		return ai.Answer{}, fmt.Errorf("conversation: %w", err)
 	}
-	req := ai.Request{Facts: known, MaxReply: maxReply, Messages: unanswered}
+	req := ai.Request{Facts: known, MaxReply: MaxReply, Messages: unanswered}
 	start := time.Now()
 	answer, err := h.AI.Reply(ctx, req)
 	if answer.Model != "" {

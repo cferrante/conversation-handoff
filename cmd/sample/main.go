@@ -36,6 +36,6 @@ func run() error {
 		return err
 	}
 	defer db.Close()
-	r := &sample.Run{DB: db, APIURL: c.APIURL, ProviderURL: c.ProviderURL, Secret: []byte(c.WebhookSecret), Out: os.Stdout}
+	r := &sample.Run{DB: db, APIURL: c.APIURL, ProviderURL: c.ProviderURL, Secret: []byte(c.WebhookSecret), Model: c.Model.Name, Out: os.Stdout}
 	return r.Play(ctx)
 }
