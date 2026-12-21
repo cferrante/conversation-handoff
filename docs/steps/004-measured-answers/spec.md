@@ -6,12 +6,12 @@ Approved
 
 Once Approved, a change adds a line here: "Amended YYYY-MM-DD: what changed, and why".
 
+Amended 2026-12-20: criterion 27 added. The waiting list didn't show that a customer had opted out,
+so a person working from it could have texted them.
+
 Amended 2026-12-21: the README's scope row. The sample conversation with a real model, and the
 steps to keep a model loaded and to measure one, are in `docs/models.md`, which the README links,
 so the README stays short for readers who need no model. Criterion 21 is unchanged.
-
-Amended 2026-12-20: criterion 27 added. The waiting list didn't show that a customer had opted out,
-so a person working from it could have texted them.
 
 ## Outcome
 

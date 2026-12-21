@@ -100,7 +100,8 @@ decisions a new reader most needs, and an appendix linking every record.
   source. A record that is replaced stays, marked "Superseded by NNN".
 - A decision that changes gets a new record. One changed only in part stays accepted, with a
   dated note ("Updated YYYY-MM-DD: changed in part by NNN") linking the new record. Any other
-  dated note only adds facts, such as a later measurement.
+  dated note only adds facts, such as a later measurement. Dated notes go oldest first, each
+  below the one before.
 - A milestone or next step names only the outcome it must reach, never the tool. Its records
   are written with its spec, so their costs are current, and the spec links them.
 - A decision that adds a part or changes how data flows updates the diagram in the same commit.

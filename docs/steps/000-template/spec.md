@@ -4,7 +4,8 @@
 
 Draft
 
-Once Approved, a change adds a line here: "Amended YYYY-MM-DD: what changed, and why".
+Once Approved, a change adds a line here, below any earlier ones: "Amended YYYY-MM-DD: what
+changed, and why".
 
 ## Outcome
 
