@@ -26,3 +26,5 @@ something, the spec approved before any code. This page and the step folders mus
 
 - **005 (M4):** a person sees who is waiting and why, replies, and closes the conversation, so the
   AI answers the customer's next message.
+- **006:** a hosted model's answers are measured on a free tier: the evaluation keeps within the
+  API's rate limits, and the provider's terms on customer data are checked before any is sent.
