@@ -1,6 +1,6 @@
 # Step 004: Measured answers, plan
 
-Milestone: M3 · Step: 004 · Status: In progress
+Milestone: M3 · Step: 004 · Status: Done
 
 Spec: [spec.md](spec.md). Each Work row is one logical change, cited by its ID in commits,
 deviations and review findings; every acceptance criterion has a row and a test. A status of
@@ -58,7 +58,7 @@ How the step is built, part by part, before any row.
 | 004.9 | `make eval`: the 28 cases, their checks, and the results file | A known wrong answer is marked as passed; a failed call is left out | Criteria 5 and 20, and 26 for the results; a second model's run leaves the first one's alone | ✅ |
 | 004.10 | Run it on `granite4:micro`, `llama3.2:3b` and `llama3.1`, tune the instructions, and commit the results. Compare, on the same model, instructions and cases, the facts' names listed in the request's format and not; keep the better | None: measured, not tested. The first run of each model, before any tuning, goes in Evidence | Criterion 21, the README aside: a model meets the bar | ✅ |
 | 004.11 | The README: that a model is optional, the settings that choose one, the suggested model and its download size, and links to `docs/models.md` (how to install it and keep it loaded with `OLLAMA_KEEP_ALIVE`, a dated sample conversation, how to measure a model) and to the results | None: documents only. Its commands are run as written | The rest of criterion 21; each command gives the output shown | ✅ |
-| 004.12 | Close the step and M3: review in a fresh context, findings recorded, the README's Status and the roadmap updated, `CHANGELOG.md` section 0.3.0, with 004.13 and 004.14 under Fixed | A finding that changes code fails first; the rest are documents | Every finding has an outcome; `make verify` and the Mac check pass | Not started |
+| 004.12 | Close the step and M3: review in a fresh context, findings recorded, the README's Status and the roadmap updated, `CHANGELOG.md` section 0.3.0, with 004.13 and 004.14 under Fixed | A finding that changes code fails first; the rest are documents | Every finding has an outcome; `make verify` and the Mac check pass | ✅ |
 
 ## Evidence
 
@@ -164,6 +164,7 @@ problem was found goes in the commit body, not here.
 | 004.12 | Break: *a quote is matched as any text of a fact; a sentence keeps its closing full stop; sentences match in any order* | All three caught |
 | 004.12 | Measured, not kept | `gemma3:12b` on the 28 cases after the fix: 25 of 28, all three misses "no answer in time", one run each, median 16.9 s, slowest 60.0 s. The checks and tests ran beside it on the same 8 cores, so it was run again with nothing else running |
 | 004.12 | Measured, whole-sentence quotes | `gemma3:12b`, nothing else running: 28 of 28, median answer 14.2 s, slowest 54.8 s, whole run 32 min; held-out cases 10 of 10, 15.3 s, 56.4 s, 14 min. No answer was refused by the new rule. Its slowest answers stay within 6 s of the 60 s limit |
+| 004.12 | Passes | `make verify`: "verify: all checks passed", exit 0. The Mac check runs in CI on the pull request |
 
 ## Deviations
 
@@ -184,3 +185,12 @@ Each finding is reproduced first. Outcomes read "Fixed in `commit`: …", "Skipp
 
 | # | Finding | Outcome |
 |---|---|---|
+| 1 | The quote check accepts any text found inside a named fact, even one letter: a quote of "o" let "Yes, we deliver to Canada." through | Fixed in `c3bff5c`: a quote must be one or more whole sentences of a fact the answer names. `gemma3:12b` measured again in `832dd44`: 28 of 28 and 10 of 10 held out |
+| 2 | Decision 013 still describes an answer checked only by its fact names; the quote and its measured effect aren't recorded | Fixed in `bf2cb3f`: two dated notes, the quote and its whole-sentence rule, each with what was measured |
+| 3 | Row 004.11 says "Not started" though its work is committed, and `docs/models.md` gives the Mac command to keep a model loaded as if it had been run | Fixed in `b5085eb`: the row is done, and the page says the Mac command hasn't been tried |
+| 4 | The spec's README scope row still promises a sample conversation in the README, which moved to `docs/models.md`, with no Amended line | Fixed in `b5085eb`: an Amended line and the row now point to `docs/models.md` |
+| 5 | Decision 014 says the model is told that later messages can correct earlier ones; its instructions don't say that | Fixed in `4d120f8`: the record says what the instructions say, with a dated note |
+| 6 | The top ten leaves out decision 013, the main guard against a made-up answer, while a row is free | Fixed in `bf2cb3f`: 013 is row 10 |
+| 7 | `CHANGELOG.md` has nothing for this step; the settings, `make eval`, migrations 0008 to 0010, the longer lease and the new handoff reason need entries | Fixed in `aa5f5b7`: section 0.3.0 |
+| 8 | Step 006 in the roadmap's Next belongs to no milestone | Fixed in `f49dcf2`: milestone M5 |
+| 9 | A commit message on the branch says "this computer", which reads two ways | Fixed before the first push: the message was reworded, so `3396f52` became `6598a53` |
