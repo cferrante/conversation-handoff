@@ -6,6 +6,10 @@ Date: 2026-12-20
 
 Accepted
 
+Updated 2026-12-21: the first reason in "Why" said the model is told that later messages can
+correct earlier ones. Its instructions don't say that; they say to answer what the customer asked
+last. The reason now says what the model is told.
+
 ## Context
 
 People often send one thought as several texts, and the last can correct or complete the first:
@@ -23,7 +27,7 @@ been saved.
 
 | Driver | What it means for this decision |
 |---|---|
-| The last message can change what was asked | The model sees the whole group and is told that later messages can correct earlier ones |
+| The last message can change what was asked | The model sees the whole group, each message apart and in order, and is told to answer what the customer asked last |
 | A request for a person should stop the AI | The word rules still run first, on each message's own turn. Today `agent`, sent while an earlier question is with the model, waits behind it and the question is answered first. Now that answer is dropped, and then `agent` hands off |
 | Nothing new has to be kept in step | A message is unanswered if it was saved after the last one that got a reply or went to a person. The tables already say so |
 | The last check can't be slipped past | Saving a message and recording a reply both lock the conversation's row, so the sender either sees the newer message or recorded the reply before it was saved |
