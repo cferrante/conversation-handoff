@@ -58,7 +58,7 @@ How the step is built, part by part, before any row.
 | 004.9 | `make eval`: the 28 cases, their checks, and the results file | A known wrong answer is marked as passed; a failed call is left out | Criteria 5 and 20, and 26 for the results; a second model's run leaves the first one's alone | ✅ |
 | 004.10 | Run it on `granite4:micro`, `llama3.2:3b` and `llama3.1`, tune the instructions, and commit the results. Compare, on the same model, instructions and cases, the facts' names listed in the request's format and not; keep the better | None: measured, not tested. The first run of each model, before any tuning, goes in Evidence | Criterion 21, the README aside: a model meets the bar | ✅ |
 | 004.11 | The README: that a model is optional, the settings that choose one, the suggested model and its download size, and links to `docs/models.md` (how to install it and keep it loaded with `OLLAMA_KEEP_ALIVE`, a dated sample conversation, how to measure a model) and to the results | None: documents only. Its commands are run as written | The rest of criterion 21; each command gives the output shown | Not started |
-| 004.12 | Close the step and M3: review in a fresh context, findings recorded, the README's Status and the roadmap updated, `CHANGELOG.md` section 0.3.0, with 004.13 and 004.14 under Fixed | None: documents only | Every finding has an outcome; `make verify` and the Mac check pass | Not started |
+| 004.12 | Close the step and M3: review in a fresh context, findings recorded, the README's Status and the roadmap updated, `CHANGELOG.md` section 0.3.0, with 004.13 and 004.14 under Fixed | A finding that changes code fails first; the rest are documents | Every finding has an outcome; `make verify` and the Mac check pass | Not started |
 
 ## Evidence
 
@@ -160,6 +160,8 @@ problem was found goes in the commit body, not here.
 | 004.11 | Break: *the second answer gets the load limit; only one question is asked; the load limit is the customer's; a slow load is blamed on the answer* | All four caught |
 | 004.11 | Passes | `make run` with `gemma3:12b`, unloaded first (`ollama stop`): 177 s in all, its check included. It answered the hours from the facts and handed "Do you sell gift cards?" to a person |
 | 004.11 | Run as written | `ollama pull gemma3:12b`: "success". `make run` with the model, in a database made for the run and dropped after it: the output in `docs/models.md`. The Linux keep-loaded commands, run by hand: `ollama ps` showed the model loaded `Forever`, and the undo commands freed it. Not run: the Mac command (no Mac at hand), and `make eval` itself with a real model; the same code was run through a build of `cmd/eval`, and the target against the fake model |
+| 004.12 | Failed first | Review finding 1, the quote check: "quote \"o\": reply \"Yes, we deliver to Canada.\", error <nil>; want nothing to send and an error that says its quote isn't whole sentences of the facts it names", and the same for "to", "Open 9", "Closed", "6. Closed on Sunday." and "Open 9 to 6. Closed". Three whole-sentence quotes passed already |
+| 004.12 | Break: *a quote is matched as any text of a fact; a sentence keeps its closing full stop; sentences match in any order* | All three caught |
 
 ## Deviations
 

@@ -209,15 +209,16 @@ func check(text string, req Request) (Answer, error) {
 		}
 	}
 	// Naming real facts shows an answer has a source, not that the source answers the question.
-	// The quote has to be the facts' own words, so the model has to find them.
-	quote := plain(got.Quote)
-	if quote == "" {
+	// The quote has to be whole sentences of one named fact, so the model has to find them: a
+	// letter or a word of a fact would pass any reply.
+	quote := sentences(got.Quote)
+	if len(quote) == 0 {
 		return Answer{}, &UnusableError{"it quotes no fact", text}
 	}
 	if !slices.ContainsFunc(req.Facts, func(f facts.Fact) bool {
-		return slices.Contains(got.Facts, f.Name) && strings.Contains(plain(f.Body), quote)
+		return slices.Contains(got.Facts, f.Name) && runOf(quote, sentences(f.Body))
 	}) {
-		return Answer{}, &UnusableError{"its quote isn't in the facts it names", text}
+		return Answer{}, &UnusableError{"its quote isn't whole sentences of the facts it names", text}
 	}
 	return Answer{Reply: reply, Facts: got.Facts}, nil
 }
@@ -227,6 +228,33 @@ func check(text string, req Request) (Answer, error) {
 func plain(text string) string {
 	text = strings.ReplaceAll(strings.ToLower(text), "’", "'")
 	return strings.Join(strings.Fields(text), " ")
+}
+
+// sentences splits text, written plain, after each word that ends in ".", "!" or "?", and drops
+// each sentence's closing marks, so a quote that leaves off its last full stop still matches.
+func sentences(text string) []string {
+	var out []string
+	words := strings.Fields(plain(text))
+	start := 0
+	for i, w := range words {
+		if i == len(words)-1 || strings.ContainsAny(w[len(w)-1:], ".!?") {
+			if s := strings.TrimRight(strings.Join(words[start:i+1], " "), ".!?"); s != "" {
+				out = append(out, s)
+			}
+			start = i + 1
+		}
+	}
+	return out
+}
+
+// runOf says whether quote is one or more sentences of body, in a row.
+func runOf(quote, body []string) bool {
+	for i := 0; i+len(quote) <= len(body); i++ {
+		if slices.Equal(quote, body[i:i+len(quote)]) {
+			return true
+		}
+	}
+	return false
 }
 
 // UnusableError is an answer that can't be accepted. Its text says why, without quoting the model,

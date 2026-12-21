@@ -181,9 +181,9 @@ func TestAnAnswerThatCantBeAcceptedIsAFailedTry(t *testing.T) {
 		"cut off, yet it parses":        {said(`{"asked":"x","quote":"Open 9 to 6.","action":"answer","reply":"We open at 9.","facts":["hours"]}`, "length"), "cut off"},
 		"no quote":                      {said(`{"asked":"x","quote":" ","action":"answer","reply":"Yes, 4111.","facts":["hours"]}`, "stop"), "quotes no fact"},
 		"no quote at all":               {said(`{"action":"answer","reply":"Yes, 4111.","facts":["hours"]}`, "stop"), "quotes no fact"},
-		"a made-up quote":               {said(`{"asked":"x","quote":"Open 9 to 6, card 4111.","action":"answer","reply":"Yes.","facts":["hours"]}`, "stop"), "its quote isn't in the facts it names"},
-		"a fact it didn't name":         {said(`{"asked":"x","quote":"Within 30 days.","action":"answer","reply":"Yes, 4111.","facts":["hours"]}`, "stop"), "its quote isn't in the facts it names"},
-		"words from two facts":          {said(`{"asked":"x","quote":"Open 9 to 6. Within 30 days.","action":"answer","reply":"Yes, 4111.","facts":["hours","returns"]}`, "stop"), "its quote isn't in the facts it names"},
+		"a made-up quote":               {said(`{"asked":"x","quote":"Open 9 to 6, card 4111.","action":"answer","reply":"Yes.","facts":["hours"]}`, "stop"), "its quote isn't whole sentences of the facts it names"},
+		"a fact it didn't name":         {said(`{"asked":"x","quote":"Within 30 days.","action":"answer","reply":"Yes, 4111.","facts":["hours"]}`, "stop"), "its quote isn't whole sentences of the facts it names"},
+		"words from two facts":          {said(`{"asked":"x","quote":"Open 9 to 6. Within 30 days.","action":"answer","reply":"Yes, 4111.","facts":["hours","returns"]}`, "stop"), "its quote isn't whole sentences of the facts it names"},
 		"no choices":                    {`{"choices":[]}`, "isn't in the format"},
 		"an answer that isn't an API's": {"<html>4111</html>", "isn't in the format"},
 	} {
@@ -203,6 +203,33 @@ func TestAnAnswerThatCantBeAcceptedIsAFailedTry(t *testing.T) {
 	c, _ = model(t, http.StatusOK, said("We open at 9.", "stop"))
 	if got, _ := c.Reply(context.Background(), question("hi")); !got.Tokens.Reported || got.Model != "m" {
 		t.Error("a refused answer lost its model or its token counts; it was still paid for")
+	}
+}
+
+// A quote proves the answer has a source only if it is whole sentences of a fact the answer
+// names: any letter or word of a fact would let a made-up reply through.
+func TestAQuoteIsOneOrMoreWholeSentencesOfANamedFact(t *testing.T) {
+	req := ai.Request{Facts: []facts.Fact{{Name: "hours", Body: "Open 9 to 6. Closed on Sunday."}}, MaxReply: 320, Messages: []string{"hi"}}
+	for quote, accepted := range map[string]bool{
+		"Closed on Sunday.":              true,
+		" open 9  TO 6":                  true,
+		"Open 9 to 6. Closed on Sunday.": true,
+		"o":                              false,
+		"to":                             false,
+		"Open 9":                         false,
+		"Closed":                         false,
+		"6. Closed on Sunday.":           false,
+		"Open 9 to 6. Closed":            false,
+	} {
+		text, _ := json.Marshal(map[string]any{"asked": "hi", "quote": quote, "action": "answer", "reply": "Yes, we deliver to Canada.", "facts": []string{"hours"}})
+		c, _ := model(t, http.StatusOK, said(string(text), "stop"))
+		got, err := c.Reply(context.Background(), req)
+		switch {
+		case accepted && (err != nil || got.Reply == ""):
+			t.Errorf("quote %q: error %v; want it accepted", quote, err)
+		case !accepted && (err == nil || !strings.Contains(err.Error(), "its quote isn't whole sentences of the facts it names") || got.Reply != ""):
+			t.Errorf("quote %q: reply %q, error %v; want nothing to send and an error that says its quote isn't whole sentences of the facts it names", quote, got.Reply, err)
+		}
 	}
 }
 
