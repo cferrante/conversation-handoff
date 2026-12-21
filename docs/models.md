@@ -82,7 +82,8 @@ sudo systemctl revert ollama.service
 sudo systemctl restart ollama
 ```
 
-On a Mac, with the Ollama app, run this, then quit and reopen Ollama:
+On a Mac, with the Ollama app, run this, then quit and reopen Ollama. Unlike the Linux commands,
+it hasn't been tried yet:
 
 ```sh
 launchctl setenv OLLAMA_KEEP_ALIVE -1

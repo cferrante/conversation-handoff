@@ -6,6 +6,10 @@ Approved
 
 Once Approved, a change adds a line here: "Amended YYYY-MM-DD: what changed, and why".
 
+Amended 2026-12-21: the README's scope row. The sample conversation with a real model, and the
+steps to keep a model loaded and to measure one, are in `docs/models.md`, which the README links,
+so the README stays short for readers who need no model. Criterion 21 is unchanged.
+
 Amended 2026-12-20: criterion 27 added. The waiting list didn't show that a customer had opted out,
 so a person working from it could have texted them.
 
@@ -35,7 +39,7 @@ rule and a number.
 | Logs | Each model call logs the message's id, the model, the time taken, the tokens read and written, the outcome and the names of the facts used, never the customer's text, the reply, the model's reasoning or the API's error text |
 | `make run` | Without a model, says the replies come from a stub and how to turn a model on. With one, first checks that it answers, which also loads it, and stops with the fix if it doesn't; then names the model beside its replies, and adds a third customer whose question the facts don't cover. The sample brand gets facts |
 | `make eval` | Run by hand, with a model set. Plays about 28 written cases through the same rules and model client the worker uses, three times each, checks them by code and writes the results to `docs/evaluation.md`, which keeps the latest run of each model so they can be compared |
-| README | How to turn a model on, with its download size; a sample conversation with a real model, dated; a link to the evaluation results |
+| README | How to turn a model on, with its download size; a link to `docs/models.md`, which holds a sample conversation with a real model, dated; a link to the evaluation results |
 
 ## Out of scope
 
