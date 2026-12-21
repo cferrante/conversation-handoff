@@ -162,6 +162,8 @@ problem was found goes in the commit body, not here.
 | 004.11 | Run as written | `ollama pull gemma3:12b`: "success". `make run` with the model, in a database made for the run and dropped after it: the output in `docs/models.md`. The Linux keep-loaded commands, run by hand: `ollama ps` showed the model loaded `Forever`, and the undo commands freed it. Not run: the Mac command (no Mac at hand), and `make eval` itself with a real model; the same code was run through a build of `cmd/eval`, and the target against the fake model |
 | 004.12 | Failed first | Review finding 1, the quote check: "quote \"o\": reply \"Yes, we deliver to Canada.\", error <nil>; want nothing to send and an error that says its quote isn't whole sentences of the facts it names", and the same for "to", "Open 9", "Closed", "6. Closed on Sunday." and "Open 9 to 6. Closed". Three whole-sentence quotes passed already |
 | 004.12 | Break: *a quote is matched as any text of a fact; a sentence keeps its closing full stop; sentences match in any order* | All three caught |
+| 004.12 | Measured, not kept | `gemma3:12b` on the 28 cases after the fix: 25 of 28, all three misses "no answer in time", one run each, median 16.9 s, slowest 60.0 s. The checks and tests ran beside it on the same 8 cores, so it was run again with nothing else running |
+| 004.12 | Measured, whole-sentence quotes | `gemma3:12b`, nothing else running: 28 of 28, median answer 14.2 s, slowest 54.8 s, whole run 32 min; held-out cases 10 of 10, 15.3 s, 56.4 s, 14 min. No answer was refused by the new rule. Its slowest answers stay within 6 s of the 60 s limit |
 
 ## Deviations
 

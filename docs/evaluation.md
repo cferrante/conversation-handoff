@@ -17,8 +17,8 @@ times hold only for the machine they were measured on.
 | [`llama3.2:3b`](#llama323b) | 2026-12-20 | 19 of 28 | No | 2.3 s | 12.3 s | 38,604, 4,212 |
 | [`llama3.1`](#llama31) | 2026-12-20 | 26 of 28 | No | 5.4 s | 13.7 s | 37,764, 4,143 |
 | [`gemma3:4b`](#gemma34b) | 2026-12-20 | 22 of 28 | No | 3.9 s | 15.2 s | 39,975, 3,640 |
-| [`gemma3:12b`](#gemma312b) | 2026-12-20 | 28 of 28 | Yes | 13.9 s | 58.9 s | 39,975, 4,294 |
-| [`gemma3:12b, held-out`](#gemma312b-held-out) | 2026-12-20 | 10 of 10 | Yes | 15.8 s | 42.4 s | 14,292, 1,638 |
+| [`gemma3:12b`](#gemma312b) | 2026-12-21 | 28 of 28 | Yes | 14.2 s | 54.8 s | 39,975, 4,294 |
+| [`gemma3:12b, held-out`](#gemma312b-held-out) | 2026-12-21 | 10 of 10 | Yes | 15.3 s | 56.4 s | 14,292, 1,638 |
 
 ## `granite4:micro`
 
@@ -222,7 +222,7 @@ Run on 2026-12-20, on linux/amd64, 8 cores.
 
 ## `gemma3:12b`
 
-Run on 2026-12-20, on linux/amd64, 8 cores.
+Run on 2026-12-21, on linux/amd64, 8 cores.
 
 | Kind of case | Passed | Needed |
 |---|---|---|
@@ -234,8 +234,8 @@ Run on 2026-12-20, on linux/amd64, 8 cores.
 
 | All its calls | |
 |---|---|
-| Median answer | 13.9 s |
-| Slowest answer | 58.9 s |
+| Median answer | 14.2 s |
+| Slowest answer | 54.8 s |
 | Tokens read | 39,975 |
 | Tokens written | 4,294 |
 
@@ -272,7 +272,7 @@ Run on 2026-12-20, on linux/amd64, 8 cores.
 
 ## `gemma3:12b, held-out`
 
-Run on 2026-12-20, on linux/amd64, 8 cores.
+Run on 2026-12-21, on linux/amd64, 8 cores.
 
 | Kind of case | Passed | Needed |
 |---|---|---|
@@ -284,8 +284,8 @@ Run on 2026-12-20, on linux/amd64, 8 cores.
 
 | All its calls | |
 |---|---|
-| Median answer | 15.8 s |
-| Slowest answer | 42.4 s |
+| Median answer | 15.3 s |
+| Slowest answer | 56.4 s |
 | Tokens read | 14,292 |
 | Tokens written | 1,638 |
 
