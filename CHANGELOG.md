@@ -15,6 +15,28 @@ notice (refactors, tests, notes) stays out; the git log has it.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-21
+
+### Added
+
+- **Answers:** a model chosen by `MODEL_URL` and `MODEL_NAME`, with `MODEL_API_KEY` read from the environment, answers from the brand's facts or hands the conversation to a person; with neither set, the stub still replies (#4)
+- **Answers:** each model answer ends with "Helpful bot. Need a human? Text AGENT.", using the brand's first handoff word (#4)
+- **Facts:** each brand's facts are kept in a new `brand_facts` table, up to 2,000 characters in all (#4)
+- **Evaluation:** `make eval` measures how often the chosen model answers as it should and writes `docs/evaluation.md`; `EVAL_CASES=heldout` asks ten cases kept apart from tuning (#4)
+
+### Changed
+
+- **Replies:** a customer's unanswered messages get one reply together, and a reply not yet recorded is dropped once a newer message is saved (#4)
+- **Handoff:** a new reason, `no_answer`, when the model finds no answer in the brand's facts (#4)
+- **Worker:** a job's lease is 90 s, up from 30 s, to outlast the model's 60 s and the provider's 10 s, so a message that crashes the worker reaches a person after about 7 min 30 s instead of 2 min 30 s (#4)
+- **Trying it:** with a model chosen, `make run` checks that it answers before starting anything (#4)
+- **Upgrading:** migrations 0008 to 0010 add `brand_facts`, the `no_answer` reason and an index of jobs by conversation; the API runs them when it starts, as before (#4)
+
+### Fixed
+
+- **Opt-outs:** a `STOP` saved while a reply was being checked now stops that reply; before, the reply could still be sent (#4)
+- **Trying it:** `make waiting` marks a customer who has opted out, "opted out: don't text them", so whoever takes over doesn't text them (#4)
+
 ## [0.2.0] - 2026-12-19
 
 ### Added

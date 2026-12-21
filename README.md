@@ -7,8 +7,8 @@ Two-way customer messaging where an AI agent answers first and hands the convers
 Works today, on Linux and Apple-chip Macs: one inbound text gets one reply, with opt-outs. A
 customer who asks for a person, may be opting out, or whose message keeps failing is held for a
 person, with the reason. `make run` plays a sample conversation. A stub replies unless a model is
-chosen, which then answers from the brand's facts or hands the conversation to a person. Not real
-yet: the SMS provider is a local fake, and there is no page for the person who takes over.
+chosen, which then answers from the brand's facts or hands the conversation to a person; how often
+a model answers as it should is measured in [docs/evaluation.md](docs/evaluation.md). Not real yet: the SMS provider is a local fake, and there is no page for the person who takes over.
 
 What is done, in progress and next: [docs/roadmap.md](docs/roadmap.md).
 
