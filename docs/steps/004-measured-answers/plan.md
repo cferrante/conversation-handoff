@@ -57,7 +57,7 @@ How the step is built, part by part, before any row.
 | 004.8 | `make run` with and without a model: the check before it starts, the names in the output, the sample brand's facts, the third customer | The output doesn't say the replies are a stub's; a missing model is found only after the services start | Criteria 1 to 4, and 6 for `make run` | ✅ |
 | 004.9 | `make eval`: the 28 cases, their checks, and the results file | A known wrong answer is marked as passed; a failed call is left out | Criteria 5 and 20, and 26 for the results; a second model's run leaves the first one's alone | ✅ |
 | 004.10 | Run it on `granite4:micro`, `llama3.2:3b` and `llama3.1`, tune the instructions, and commit the results. Compare, on the same model, instructions and cases, the facts' names listed in the request's format and not; keep the better | None: measured, not tested. The first run of each model, before any tuning, goes in Evidence | Criterion 21, the README aside: a model meets the bar | ✅ |
-| 004.11 | The README: how to turn a model on and keep it loaded (`OLLAMA_KEEP_ALIVE`), the suggested model and its download size, a dated sample conversation, the results | None: documents only. Its commands are run as written | The rest of criterion 21; each command gives the output shown | Not started |
+| 004.11 | The README: that a model is optional, the settings that choose one, the suggested model and its download size, and links to `docs/models.md` (how to install it and keep it loaded with `OLLAMA_KEEP_ALIVE`, a dated sample conversation, how to measure a model) and to the results | None: documents only. Its commands are run as written | The rest of criterion 21; each command gives the output shown | Not started |
 | 004.12 | Close the step and M3: review in a fresh context, findings recorded, the README's Status and the roadmap updated, `CHANGELOG.md` section 0.3.0, with 004.13 and 004.14 under Fixed | None: documents only | Every finding has an outcome; `make verify` and the Mac check pass | Not started |
 
 ## Evidence
@@ -159,6 +159,7 @@ problem was found goes in the commit body, not here.
 | 004.11 | Failed first | The model check, against a stub: "it loads, then answers in time: <nil> after 1 calls; want \"\" after 2", "it takes too long to load: <nil> after 1 calls; want \"didn't load\"", "limits {Load:0s Answer:1m0s}; want 5 minutes to load" |
 | 004.11 | Break: *the second answer gets the load limit; only one question is asked; the load limit is the customer's; a slow load is blamed on the answer* | All four caught |
 | 004.11 | Passes | `make run` with `gemma3:12b`, unloaded first (`ollama stop`): 177 s in all, its check included. It answered the hours from the facts and handed "Do you sell gift cards?" to a person |
+| 004.11 | Run as written | `ollama pull gemma3:12b`: "success". `make run` with the model, in a database made for the run and dropped after it: the output in `docs/models.md`. The Linux keep-loaded commands, run by hand: `ollama ps` showed the model loaded `Forever`, and the undo commands freed it. Not run: the Mac command (no Mac at hand), and `make eval` itself with a real model; the same code was run through a build of `cmd/eval`, and the target against the fake model |
 
 ## Deviations
 

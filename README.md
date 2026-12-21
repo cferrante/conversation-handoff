@@ -6,8 +6,9 @@ Two-way customer messaging where an AI agent answers first and hands the convers
 
 Works today, on Linux and Apple-chip Macs: one inbound text gets one reply, with opt-outs. A
 customer who asks for a person, may be opting out, or whose message keeps failing is held for a
-person, with the reason. `make run` plays a sample conversation. Not real yet: the AI is a stub, the
-SMS provider is a local fake, and there is no page for the person who takes over.
+person, with the reason. `make run` plays a sample conversation. A stub replies unless a model is
+chosen, which then answers from the brand's facts or hands the conversation to a person. Not real
+yet: the SMS provider is a local fake, and there is no page for the person who takes over.
 
 What is done, in progress and next: [docs/roadmap.md](docs/roadmap.md).
 
@@ -96,9 +97,19 @@ The settings, each an environment variable:
 | `API_PORT` | `8091` |
 | `FAKE_PROVIDER_PORT` | `8092` |
 | `DATABASE_URL` | `dbname=conversation_handoff`, over the local socket; `make waiting` reads it too |
+| `MODEL_URL`, `MODEL_NAME`, `MODEL_API_KEY` | None: a stub replies. They choose a model, below |
 
 If Go or PostgreSQL is missing or Postgres isn't running, `make run` stops and names the
 command that fixes it.
+
+### Answer with a model
+
+Optional: everything above works without a model, and the stub replies. A model behind any API of
+the OpenAI chat shape can answer instead; `MODEL_URL` and `MODEL_NAME` choose it, and
+`MODEL_API_KEY` holds its key if it needs one. To run one on your own computer, the suggested model
+is `gemma3:12b`, an 8.2 GB download: how to install it, keep it loaded and measure it is in
+[docs/models.md](docs/models.md), and how each model measured is in
+[docs/evaluation.md](docs/evaluation.md).
 
 ### Check everything
 
